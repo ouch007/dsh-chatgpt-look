@@ -1,0 +1,50 @@
+{
+  "name": "dsh-chatgpt-look",
+  "version": "1.1.0",
+  "description": "ChatGPT-style typography, customizable light palette, and UX enhancements for DeepSeek Harness (DSH)",
+  "author": "ouch007",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "chatgpt",
+    "theme",
+    "ux"
+  ],
+  "homepage": "https://github.com/ouch007/dsh-chatgpt-look#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ouch007/dsh-chatgpt-look.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ouch007/dsh-chatgpt-look/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}
