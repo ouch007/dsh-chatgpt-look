@@ -20,11 +20,31 @@
  *   5. GET / POST /api-chatgpt-look/config
  *      Loads and persists user-customizable feature toggles and appearance
  *      settings (`$DSH_HOME/chatgpt-look-config.json`), surviving DSH upgrades.
+ *   6. GET /api-chatgpt-look/workspaces
+ *      Returns all registered workspaces for the session-move picker.
+ *   7. POST /api-chatgpt-look/move-session
+ *      Moves a cold/idle conversation to another workspace: rewrites header cwd,
+ *      optionally copies referenced workspace files/images into `_历史导入/` and
+ *      rewrites links, repackages into verified 2-frame checksummed zstd, moves
+ *      the session directory, updates workspaceRegistry / workspace.json and
+ *      SQLite search index.
+ *   8. GET  /api-chatgpt-look/restart-status
+ *      Reports whether desktop restart is supported and whether any agent/job
+ *      tasks are currently active.
+ *   9. POST /api-chatgpt-look/restart-app
+ *      Detaches a clean helper process (with ELECTRON_RUN_AS_NODE cleared and
+ *      original CLI args preserved) to terminate the current DSH instance, wait
+ *      for single-instance lock release, and relaunch DeepSeek Harness.
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import zlib from 'node:zlib'
+import { execFile, spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+
+const _require = createRequire(import.meta.url)
+const ZSTD_CHECKSUM_OPTS = { params: { [zlib.constants.ZSTD_c_checksumFlag]: 1 } }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' }
 const MAX_BODY_BYTES = 64 * 1024
@@ -65,6 +85,11 @@ export function createDefaultConfig() {
         confirmBeforeDelete: true,
       },
       archivedPurgeMenu: true,
+      sessionMoveMenu: true,
+      restartButton: {
+        enabled: true,
+        confirmBeforeRestart: true,
+      },
     },
     appearance: {
       enabled: true,
@@ -130,6 +155,7 @@ export function normalizeConfig(raw) {
   if (!raw || typeof raw !== 'object') return d
   const rf = raw.features && typeof raw.features === 'object' ? raw.features : {}
   const rma = rf.messageActions && typeof rf.messageActions === 'object' ? rf.messageActions : {}
+  const rrb = rf.restartButton && typeof rf.restartButton === 'object' ? rf.restartButton : {}
   const ra = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {}
   const rt = ra.typography && typeof ra.typography === 'object' ? ra.typography : {}
   const rl = ra.layout && typeof ra.layout === 'object' ? ra.layout : {}
@@ -151,6 +177,11 @@ export function normalizeConfig(raw) {
         confirmBeforeDelete: pickBool(rma.confirmBeforeDelete, d.features.messageActions.confirmBeforeDelete),
       },
       archivedPurgeMenu: pickBool(rf.archivedPurgeMenu, d.features.archivedPurgeMenu),
+      sessionMoveMenu: pickBool(rf.sessionMoveMenu, d.features.sessionMoveMenu),
+      restartButton: {
+        enabled: pickBool(rrb.enabled, d.features.restartButton.enabled),
+        confirmBeforeRestart: pickBool(rrb.confirmBeforeRestart, d.features.restartButton.confirmBeforeRestart),
+      },
     },
     appearance: {
       enabled: pickBool(ra.enabled, d.appearance.enabled),
@@ -774,6 +805,776 @@ async function purgeArchivedSession(ctx, sessionId) {
   }
 }
 
+// ── Move session to another workspace ───────────────────────────────────────
+function encodeDshProjectKey(cwd) {
+  let readable = ''
+  let separatorRun = false
+  for (let i = 0; i < cwd.length; i++) {
+    const code = cwd.charCodeAt(i)
+    const ch = String.fromCharCode(code)
+    if (ch === '/' || ch === '\\' || ch === ':') {
+      if (!separatorRun) readable += '-'
+      separatorRun = true
+    } else if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) {
+      readable += ch
+      separatorRun = false
+    } else {
+      readable += '~' + code.toString(16).toUpperCase().padStart(4, '0')
+      separatorRun = false
+    }
+  }
+  return `--${(readable.replace(/^-+/, '') || 'root').slice(0, 251)}--`
+}
+
+let _cachedFzstd = null
+function getFzstd(dshHome) {
+  if (_cachedFzstd) return _cachedFzstd
+  const candidates = [
+    path.join(dshHome, 'profiles', 'desktop', 'node_modules', 'fzstd'),
+    path.join(os.homedir(), '.dsh', 'profiles', 'desktop', 'node_modules', 'fzstd'),
+    'fzstd',
+  ]
+  for (const c of candidates) {
+    try {
+      _cachedFzstd = _require(c)
+      return _cachedFzstd
+    } catch {}
+  }
+  return null
+}
+
+function decompressMultiFrameZstd(buf, dshHome) {
+  const fz = getFzstd(dshHome)
+  if (fz && typeof fz.decompress === 'function') {
+    return Buffer.from(fz.decompress(buf)).toString('utf8')
+  }
+  // Safe multi-frame fallback by splitting on Zstd frame magic 28 B5 2F FD
+  const chunks = []
+  const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+  let offset = 0
+  while (offset < buf.length) {
+    const start = buf.indexOf(magic, offset)
+    if (start < 0) break
+    let next = buf.indexOf(magic, start + 4)
+    while (next > 0) {
+      try {
+        chunks.push(zlib.zstdDecompressSync(buf.subarray(start, next)))
+        offset = next
+        break
+      } catch {
+        next = buf.indexOf(magic, next + 4)
+      }
+    }
+    if (next < 0) {
+      chunks.push(zlib.zstdDecompressSync(buf.subarray(start)))
+      break
+    }
+  }
+  if (chunks.length === 0) throw new Error('无法解压多帧 zstd 会话文件（缺少 fzstd）')
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+function escapeRegExpStr(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function copyFileDedup(src, dst) {
+  fs.mkdirSync(path.dirname(dst), { recursive: true })
+  if (fs.existsSync(dst)) {
+    try {
+      if (fs.statSync(src).size === fs.statSync(dst).size) return false
+    } catch {}
+  }
+  fs.copyFileSync(src, dst)
+  return true
+}
+
+function copyDirContents(srcDir, dstDir, skipFile) {
+  if (!fs.existsSync(srcDir)) return
+  fs.mkdirSync(dstDir, { recursive: true })
+  for (const e of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    if (skipFile && e.name === skipFile) continue
+    const s = path.join(srcDir, e.name)
+    const d = path.join(dstDir, e.name)
+    if (e.isDirectory()) copyDirContents(s, d)
+    else if (e.isFile()) copyFileDedup(s, d)
+  }
+}
+
+function isPathInsideDir(filePath, parentDir) {
+  if (!filePath || !parentDir) return false
+  const rel = path.relative(path.resolve(parentDir), path.resolve(filePath))
+  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+function rewriteStringsRecursive(val, fn) {
+  if (typeof val === 'string') return fn(val)
+  if (Array.isArray(val)) {
+    let changed = false
+    const next = val.map((item) => {
+      const r = rewriteStringsRecursive(item, fn)
+      if (r !== item) changed = true
+      return r
+    })
+    return changed ? next : val
+  }
+  if (val && typeof val === 'object') {
+    let changed = false
+    const next = {}
+    for (const [k, v] of Object.entries(val)) {
+      const r = rewriteStringsRecursive(v, fn)
+      if (r !== v) changed = true
+      next[k] = r
+    }
+    return changed ? next : val
+  }
+  return val
+}
+
+function listAvailableWorkspaces(ctx, sessionId = '') {
+  const dshHome = getDshHome()
+  const out = []
+  const wr = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
+  if (wr && typeof wr.list === 'function') {
+    for (const ws of wr.list()) {
+      if (!ws || !ws.id || !ws.path) continue
+      const sids = Array.isArray(ws.sessionIds) ? ws.sessionIds : []
+      out.push({
+        id: ws.id,
+        title: (typeof ws.title === 'string' && ws.title.trim()) ? ws.title.trim() : path.basename(ws.path),
+        path: ws.path,
+        sessionCount: sids.length,
+        hasSession: Boolean(sessionId && sids.includes(sessionId)),
+      })
+    }
+    if (out.length > 0) return out
+  }
+
+  const wsJsonPath = path.join(dshHome, 'storages', 'workspace.json')
+  if (fs.existsSync(wsJsonPath)) {
+    const raw = JSON.parse(fs.readFileSync(wsJsonPath, 'utf8'))
+    const ids = Array.isArray(raw?.global?.workspaceIds) ? raw.global.workspaceIds : Object.keys(raw?.tables?.workspaces || {})
+    for (const id of ids) {
+      const w = raw?.tables?.workspaces?.[id]
+      if (!w || !w.path) continue
+      const sids = Array.isArray(w.sessionIds) ? w.sessionIds : []
+      out.push({
+        id,
+        title: (typeof w.title === 'string' && w.title.trim()) ? w.title.trim() : path.basename(w.path),
+        path: w.path,
+        sessionCount: sids.length,
+        hasSession: Boolean(sessionId && sids.includes(sessionId)),
+      })
+    }
+  }
+  return out
+}
+
+function updateWorkspaceJsonFallback(dshHome, sessionId, targetWorkspaceId) {
+  const wsJsonPath = path.join(dshHome, 'storages', 'workspace.json')
+  if (!fs.existsSync(wsJsonPath)) return false
+  const data = JSON.parse(fs.readFileSync(wsJsonPath, 'utf8'))
+  const table = data?.tables?.workspaces
+  if (!table || !table[targetWorkspaceId]) return false
+  const nowIso = new Date().toISOString()
+  for (const [id, w] of Object.entries(table)) {
+    if (!w || !Array.isArray(w.sessionIds)) continue
+    if (id !== targetWorkspaceId && w.sessionIds.includes(sessionId)) {
+      w.sessionIds = w.sessionIds.filter((s) => s !== sessionId)
+      w.updatedAt = nowIso
+    }
+  }
+  const target = table[targetWorkspaceId]
+  const cur = Array.isArray(target.sessionIds) ? target.sessionIds : []
+  target.sessionIds = [sessionId, ...cur.filter((s) => s !== sessionId)]
+  target.updatedAt = nowIso
+  const tmp = `${wsJsonPath}.tmp.${process.pid}.${Date.now()}`
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8')
+  fs.renameSync(tmp, wsJsonPath)
+  return true
+}
+
+export async function moveSessionToWorkspace(ctx, { sessionId, targetWorkspaceId, copyReferencedFiles = true }) {
+  if (!SESSION_ID_RE.test(sessionId)) {
+    const err = new Error(`非法的会话 ID：${sessionId}`)
+    err.statusCode = 400
+    throw err
+  }
+  if (typeof targetWorkspaceId !== 'string' || !targetWorkspaceId.trim()) {
+    const err = new Error('缺少目标工作区 ID')
+    err.statusCode = 400
+    throw err
+  }
+
+  const dshHome = getDshHome()
+  const workspaces = listAvailableWorkspaces(ctx, sessionId)
+  const targetInfo = workspaces.find((w) => w.id === targetWorkspaceId)
+  if (!targetInfo) {
+    const err = new Error(`未找到目标工作区：${targetWorkspaceId}`)
+    err.statusCode = 404
+    throw err
+  }
+  const targetCwd = path.resolve(targetInfo.path)
+  if (!fs.existsSync(targetCwd)) {
+    fs.mkdirSync(targetCwd, { recursive: true })
+  }
+
+  // 1) Block moving while an agent is actively running; unload idle fiber if mounted
+  const agents = ctx && typeof ctx.get === 'function' ? ctx.get('agents') : null
+  const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
+  if (agent !== undefined) {
+    if (agent.status === 'running') {
+      const err = new Error('该对话正在运行中，请等待输出完成或停止后再移动')
+      err.statusCode = 409
+      throw err
+    }
+    const fiber = agent.ctx && agent.ctx.fiber
+    if (fiber && typeof fiber._unload === 'function') {
+      try { await fiber._unload() } catch {}
+    }
+  }
+
+  const sessionsSvc = ctx && typeof ctx.get === 'function' ? ctx.get('sessions') : null
+  const liveEntry = sessionsSvc && sessionsSvc.store && typeof sessionsSvc.store.get === 'function'
+    ? sessionsSvc.store.get(sessionId)
+    : undefined
+  if (liveEntry && typeof liveEntry.detach === 'function') {
+    liveEntry.detach()
+  }
+
+  // 2) Locate source session directory on disk
+  const sp = ctx && typeof ctx.get === 'function' ? ctx.get('sessionPersistence') : null
+  let srcDir = resolveLocatedSessionDir(sp, sessionId)
+  if (!srcDir || !isSafeSessionDir(srcDir, sessionId, dshHome) || !fs.existsSync(srcDir)) {
+    srcDir = null
+    const sessionsRoot = path.join(dshHome, 'sessions')
+    if (fs.existsSync(sessionsRoot)) {
+      for (const proj of fs.readdirSync(sessionsRoot, { withFileTypes: true })) {
+        if (!proj.isDirectory()) continue
+        const cand = path.join(sessionsRoot, proj.name, sessionId)
+        if (isSafeSessionDir(cand, sessionId, dshHome) && fs.existsSync(path.join(cand, 'session.v4.jsonl.zstd'))) {
+          srcDir = cand
+          break
+        }
+      }
+    }
+  }
+  if (!srcDir) {
+    const err = new Error(`未在磁盘找到会话日志：${sessionId}`)
+    err.statusCode = 404
+    throw err
+  }
+  const srcZst = path.join(srcDir, 'session.v4.jsonl.zstd')
+  if (!fs.existsSync(srcZst)) {
+    const err = new Error('仅支持移动 DSH v4 格式的会话日志（未找到 session.v4.jsonl.zstd）')
+    err.statusCode = 400
+    throw err
+  }
+
+  // 3) Read & decompress session header + events
+  const rawBuf = fs.readFileSync(srcZst)
+  const decTxt = decompressMultiFrameZstd(rawBuf, dshHome)
+  const rawLines = decTxt.split(/\r?\n/).filter(Boolean)
+  if (rawLines.length === 0) {
+    const err = new Error('会话日志为空，无法移动')
+    err.statusCode = 500
+    throw err
+  }
+  const parsed = rawLines.map((l) => JSON.parse(l))
+  const header = parsed[0]
+  if (!header || header.type !== 'session') {
+    const err = new Error('会话文件头异常，取消移动')
+    err.statusCode = 500
+    throw err
+  }
+  const oldCwd = typeof header.cwd === 'string' && header.cwd ? path.resolve(header.cwd) : ''
+  const newPKey = encodeDshProjectKey(targetCwd)
+  const dstDir = path.join(dshHome, 'sessions', newPKey, sessionId)
+  const sameLocation = path.resolve(srcDir).toLowerCase() === path.resolve(dstDir).toLowerCase()
+
+  if (sameLocation && targetInfo.hasSession) {
+    return {
+      sessionId,
+      alreadyThere: true,
+      toWorkspace: { id: targetInfo.id, title: targetInfo.title, path: targetCwd },
+      copiedFiles: 0,
+      rewrittenPaths: 0,
+      liveAttached: true,
+    }
+  }
+
+  header.cwd = targetCwd
+  const events = parsed.slice(1)
+
+  // 4) Optionally copy referenced files from oldCwd into targetCwd\_历史导入\ and rewrite paths
+  let copiedFiles = 0
+  let rewrittenPaths = 0
+  const absMap = new Map()
+  const atMap = new Map()
+  const shortSid = sessionId.replace(/^(?:import|session)-/, '').slice(0, 8)
+
+  const computeDestForOldFile = (absOldFile) => {
+    const relFromOld = path.relative(oldCwd, absOldFile)
+    const parts = relFromOld.split(/[\\/]+/).filter(Boolean)
+    // Preserve `_历史导入/...` hierarchy cleanly without double nesting
+    if (parts[0] === '_历史导入' && parts.length >= 2) {
+      return path.join(targetCwd, ...parts)
+    }
+    return path.join(targetCwd, '_历史导入', `moved_${shortSid}`, ...parts)
+  }
+
+  if (copyReferencedFiles && oldCwd && oldCwd.toLowerCase() !== targetCwd.toLowerCase()) {
+    const scanStr = (str) => {
+      // Relative @refs inside oldCwd
+      for (const m of str.matchAll(/@(?:"([^"\r\n]+)"|([^\s"',;<>|()（）\r\n]+))/g)) {
+        const tok = m[0]
+        const rel = m[1] || m[2]
+        if (!rel || atMap.has(tok)) continue
+        if (/^[A-Za-z]:[\\/]|^\\\\|^https?:|^deepseek-ai/i.test(rel)) continue
+        const resolvedOld = path.resolve(oldCwd, rel)
+        if (isPathInsideDir(resolvedOld, oldCwd) && fs.existsSync(resolvedOld) && fs.statSync(resolvedOld).isFile()) {
+          const dst = computeDestForOldFile(resolvedOld)
+          if (copyFileDedup(resolvedOld, dst)) copiedFiles++
+          const newRel = path.relative(targetCwd, dst).replace(/\\/g, '/')
+          atMap.set(tok, `@"${newRel}"`)
+        }
+      }
+      // Absolute paths inside oldCwd
+      const oldWinPrefix = escapeRegExpStr(oldCwd)
+      const oldSlashPrefix = escapeRegExpStr(oldCwd.replace(/\\/g, '/'))
+      const absRe = new RegExp(`(?:${oldWinPrefix}|${oldSlashPrefix})(?:\\\\|\\/)[^"'<>|\\r\\n)\`]+`, 'gi')
+      for (const m of str.matchAll(absRe)) {
+        let cand = m[0].replace(/[.,;!?，。；！？]+$/, '')
+        while (cand.endsWith(')') && (cand.match(/\(/g) || []).length < (cand.match(/\)/g) || []).length) {
+          cand = cand.slice(0, -1)
+        }
+        const winCand = cand.replace(/\//g, '\\')
+        const k = winCand.toLowerCase()
+        if (absMap.has(k)) continue
+        if (isPathInsideDir(winCand, oldCwd) && fs.existsSync(winCand) && fs.statSync(winCand).isFile()) {
+          const dst = computeDestForOldFile(winCand)
+          if (copyFileDedup(winCand, dst)) copiedFiles++
+          absMap.set(k, { oldWin: winCand, newWin: dst })
+        }
+      }
+    }
+
+    for (const ev of events) {
+      rewriteStringsRecursive(ev, (s) => { scanStr(s); return s })
+    }
+  }
+
+  const sortedAt = [...atMap.entries()].sort((a, b) => b[0].length - a[0].length)
+  const sortedAbs = [...absMap.values()].sort((a, b) => b.oldWin.length - a.oldWin.length)
+
+  const updatedEvents = (sortedAt.length > 0 || sortedAbs.length > 0)
+    ? events.map((ev) => rewriteStringsRecursive(ev, (s) => {
+      let out = s
+      for (const [oldTok, newTok] of sortedAt) {
+        if (out.includes(oldTok)) {
+          const next = out.split(oldTok).join(newTok)
+          if (next !== out) { rewrittenPaths++; out = next }
+        }
+      }
+      for (const { oldWin, newWin } of sortedAbs) {
+        const reSlash = new RegExp(escapeRegExpStr(oldWin.replace(/\\/g, '/')), 'gi')
+        if (reSlash.test(out)) out = out.replace(reSlash, () => { rewrittenPaths++; return newWin.replace(/\\/g, '/') })
+        const reWin = new RegExp(escapeRegExpStr(oldWin), 'gi')
+        if (reWin.test(out)) out = out.replace(reWin, () => { rewrittenPaths++; return newWin })
+      }
+      return out
+    }))
+    : events
+
+  // 5) Repackage into verified 2-frame checksummed zstd & write atomically to target projectKey dir
+  const headerLine = JSON.stringify(header)
+  const eventLines = updatedEvents.map((e) => JSON.stringify(e))
+  const f1 = zlib.zstdCompressSync(Buffer.from(headerLine + '\n', 'utf8'), ZSTD_CHECKSUM_OPTS)
+  const f2 = zlib.zstdCompressSync(Buffer.from(eventLines.join('\n') + '\n', 'utf8'), ZSTD_CHECKSUM_OPTS)
+  const zstBuf = Buffer.concat([f1, f2])
+
+  const decF1 = zlib.zstdDecompressSync(zstBuf.subarray(0, f1.length))
+  if (decF1.length === 0 || decF1.indexOf(10) !== decF1.length - 1) {
+    throw new Error('新会话 Frame #1 校验失败，已中止移动')
+  }
+  const verifyLines = decompressMultiFrameZstd(zstBuf, dshHome).split(/\r?\n/).filter(Boolean)
+  if (verifyLines.length !== 1 + eventLines.length) {
+    throw new Error('新会话解压行数校验失败，已中止移动')
+  }
+
+  fs.mkdirSync(dstDir, { recursive: true })
+  const dstZst = path.join(dstDir, 'session.v4.jsonl.zstd')
+  const tmpZst = `${dstZst}.tmp.${process.pid}.${Date.now()}`
+  fs.writeFileSync(tmpZst, zstBuf)
+  fs.renameSync(tmpZst, dstZst)
+
+  if (!sameLocation) {
+    copyDirContents(srcDir, dstDir, 'session.v4.jsonl.zstd')
+    removeDirStrictly(srcDir)
+  }
+
+  // Clear stale projcache so cwd / summary rebuilds cleanly
+  try {
+    const cacheFile = path.join(dshHome, 'storages', 'session_projcache', 'sessions', `${sessionId}.json`)
+    if (fs.existsSync(cacheFile)) fs.unlinkSync(cacheFile)
+  } catch {}
+
+  // 6) Reconcile workspaceRegistry + SQLite session index + UI events
+  let liveAttached = false
+  let needsReload = false
+  const wr = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
+  const sq = ctx && typeof ctx.get === 'function' ? ctx.get('sessionQuery') : null
+
+  if (wr && typeof wr.list === 'function') {
+    let targetWsObj = null
+    for (const ws of wr.list()) {
+      if (!ws) continue
+      if (ws.id === targetWorkspaceId) {
+        targetWsObj = ws
+        continue
+      }
+      if (Array.isArray(ws.sessionIds) && ws.sessionIds.includes(sessionId) && typeof ws.detachSession === 'function') {
+        try { await ws.detachSession(sessionId) } catch {}
+      }
+    }
+    if (sq && typeof sq.listSessions === 'function') {
+      try { await sq.listSessions() } catch {}
+    }
+    if (targetWsObj && typeof targetWsObj.attachSession === 'function') {
+      try {
+        await targetWsObj.attachSession(sessionId)
+        liveAttached = true
+      } catch (attachErr) {
+        console.warn('[dsh-chatgpt-look] live attachSession fallback to workspace.json:', attachErr)
+        updateWorkspaceJsonFallback(dshHome, sessionId, targetWorkspaceId)
+        needsReload = true
+      }
+    } else {
+      updateWorkspaceJsonFallback(dshHome, sessionId, targetWorkspaceId)
+      needsReload = true
+    }
+  } else {
+    updateWorkspaceJsonFallback(dshHome, sessionId, targetWorkspaceId)
+    needsReload = true
+  }
+
+  if (sq && typeof sq.listSessions === 'function') {
+    try { await sq.listSessions() } catch {}
+  }
+
+  return {
+    sessionId,
+    fromCwd: oldCwd,
+    toWorkspace: { id: targetInfo.id, title: targetInfo.title, path: targetCwd },
+    copiedFiles,
+    rewrittenPaths,
+    liveAttached,
+    needsReload,
+  }
+}
+
+// ── Desktop application restart helper ──────────────────────────────────────
+let lastRestartScheduledAt = 0
+
+function inspectActiveDesktopTasks(ctx) {
+  const activeAgents = []
+  let activeJobCount = 0
+  try {
+    const agentsSvc = typeof ctx.get === 'function' ? ctx.get('agents') : ctx.agents
+    const jobsSvc = typeof ctx.get === 'function' ? ctx.get('jobs') : ctx.jobs
+    const sessionsSvc = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
+    const liveAgents = agentsSvc && typeof agentsSvc.list === 'function' ? agentsSvc.list() : []
+
+    const countRunningJobs = (agentId) => {
+      if (!jobsSvc || typeof jobsSvc.list !== 'function') return 0
+      try {
+        const list = jobsSvc.list(agentId)
+        if (!Array.isArray(list)) return 0
+        return list.filter((j) => j && (j.status === 'running' || j.status === 'stopping')).length
+      } catch {
+        return 0
+      }
+    }
+
+    activeJobCount += countRunningJobs(undefined)
+    for (const ag of liveAgents) {
+      if (!ag) continue
+      const isBusy = ag.status === 'running'
+        || (Array.isArray(ag.inbox?.nextTurn) && ag.inbox.nextTurn.length > 0)
+        || (Array.isArray(ag.inbox?.nextStep) && ag.inbox.nextStep.length > 0)
+      if (isBusy) {
+        let title = ''
+        try {
+          const sess = sessionsSvc && typeof sessionsSvc.get === 'function' ? sessionsSvc.get(ag.id) : null
+          title = (sess && sess.header && typeof sess.header.title === 'string' && sess.header.title.trim()) || ''
+        } catch {}
+        activeAgents.push({ id: ag.id, title: title || ag.id })
+      }
+      activeJobCount += countRunningJobs(ag.id)
+    }
+  } catch {}
+  return {
+    activeAgents,
+    activeJobCount,
+    hasActiveTasks: activeAgents.length > 0 || activeJobCount > 0,
+  }
+}
+
+export function splitCommandLineArgs(cmdLine) {
+  if (typeof cmdLine !== 'string') return []
+  const args = []
+  let cur = ''
+  let inQuotes = false
+  let hasToken = false
+  for (let i = 0; i < cmdLine.length; i++) {
+    const ch = cmdLine[i]
+    if (ch === '"') {
+      hasToken = true
+      if (inQuotes && cmdLine[i + 1] === '"') {
+        cur += '"'
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (!inQuotes && /\s/.test(ch)) {
+      if (hasToken) {
+        args.push(cur)
+        cur = ''
+        hasToken = false
+      }
+    } else {
+      cur += ch
+      hasToken = true
+    }
+  }
+  if (hasToken) args.push(cur)
+  return args
+}
+
+export function extractPreservedLaunchArgs(cmdLine) {
+  const tokens = splitCommandLineArgs(cmdLine)
+  if (tokens.length <= 1) return []
+  const rawArgs = tokens.slice(1)
+  const kept = []
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i]
+    if (!arg) continue
+    // Drop internal Electron/Chromium child flags if accidentally present
+    if (/^--(type|expose-internals|inspect|inspect-brk|mojo-|field-trial|variations-|enable-sandbox|lang=|device-scale-factor=|num-raster-threads=|renderer-client-id=|launch-time-ticks=|metrics-shmem-handle=|service-sandbox-type=|utility-sub-type=)/i.test(arg)) {
+      continue
+    }
+    if (/^\/prefetch:/i.test(arg)) continue
+    kept.push(arg)
+  }
+  return kept
+}
+
+function isLikelyDesktopExe(execPath) {
+  if (typeof execPath !== 'string' || !execPath.trim()) return false
+  const base = path.basename(execPath).toLowerCase()
+  if (base === 'node.exe' || base === 'node') return false
+  return true
+}
+
+function execFileText(file, args, timeoutMs = 3000) {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024 }, (err, stdout) => {
+      if (err) reject(err)
+      else resolve(String(stdout || ''))
+    })
+  })
+}
+
+async function resolveWin32DesktopTarget() {
+  const fallbackExe = isLikelyDesktopExe(process.execPath) ? process.execPath : ''
+  const parentPid = Number.isInteger(process.ppid) && process.ppid > 0 ? process.ppid : 0
+  let mainPid = parentPid
+  let exePath = fallbackExe
+  let cmdLine = ''
+
+  try {
+    const psLines = [
+      "$ProgressPreference = 'SilentlyContinue'",
+      `$ppid = ${parentPid}`,
+      `$fallback = '${fallbackExe.replace(/'/g, "''")}'`,
+      `$parent = if ($ppid -gt 0) { Get-CimInstance Win32_Process -Filter "ProcessId=$ppid" -ErrorAction SilentlyContinue } else { $null }`,
+      `if ($parent -and $parent.ExecutablePath -and ($parent.CommandLine -notmatch '--type=' -and $parent.CommandLine -notmatch '--expose-internals')) {`,
+      `  $target = $parent`,
+      `} elseif ($fallback) {`,
+      `  $target = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -eq $fallback -and ($_.CommandLine -notmatch '--type=') -and ($_.CommandLine -notmatch '--expose-internals') } | Select-Object -First 1`,
+      `} else { $target = $null }`,
+      `if ($target) { [PSCustomObject]@{ pid = [int]$target.ProcessId; exe = [string]$target.ExecutablePath; cmd = [string]$target.CommandLine } | ConvertTo-Json -Compress }`,
+    ].join('\n')
+    const encoded = Buffer.from(psLines, 'utf16le').toString('base64')
+    const out = (await execFileText('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded,
+    ], 3500)).trim()
+    if (out) {
+      const info = JSON.parse(out)
+      if (info && typeof info.exe === 'string' && info.exe.trim()) exePath = info.exe.trim()
+      if (info && typeof info.pid === 'number' && info.pid > 0) mainPid = info.pid
+      if (info && typeof info.cmd === 'string') cmdLine = info.cmd
+    }
+  } catch {}
+
+  if (!exePath || !fs.existsSync(exePath)) {
+    return { supported: false, reason: '未能定位 DeepSeek Harness 桌面可执行文件' }
+  }
+  const launchArgs = extractPreservedLaunchArgs(cmdLine)
+  return {
+    supported: true,
+    platform: 'win32',
+    mainPid,
+    hostPid: process.pid,
+    exePath,
+    launchArgs,
+  }
+}
+
+export function buildWin32RestartScript({ mainPid, hostPid, exePath, launchArgs }) {
+  const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`
+  const quoteWinArg = (a) => {
+    const s = String(a)
+    if (!s || /[\s"]/.test(s)) return `"${s.replace(/"/g, '\\"')}"`
+    return s
+  }
+  const argsArrayExpr = Array.isArray(launchArgs) && launchArgs.length > 0
+    ? `@(${launchArgs.map((a) => psQuote(quoteWinArg(a))).join(', ')})`
+    : '@()'
+  return [
+    "$ProgressPreference = 'SilentlyContinue'",
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    'Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue',
+    'Remove-Item Env:DSH_DESKTOP_NODE_EXECUTABLE -ErrorAction SilentlyContinue',
+    `$mainPid = ${Number(mainPid) || 0}`,
+    `$hostPid = ${Number(hostPid) || 0}`,
+    `$exePath = ${psQuote(exePath)}`,
+    `$launchArgs = ${argsArrayExpr}`,
+    'Start-Sleep -Milliseconds 350',
+    '$all = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue',
+    '$killIds = New-Object System.Collections.Generic.HashSet[int]',
+    'if ($mainPid -gt 0 -and $mainPid -ne $PID) { [void]$killIds.Add($mainPid) }',
+    'if ($hostPid -gt 0 -and $hostPid -ne $PID) { [void]$killIds.Add($hostPid) }',
+    'foreach ($p in $all) {',
+    '  $id = [int]$p.ProcessId',
+    '  if ($id -eq $PID) { continue }',
+    '  if ($p.ExecutablePath -and ($p.ExecutablePath -ieq $exePath)) { [void]$killIds.Add($id) }',
+    '  elseif (($mainPid -gt 0 -and [int]$p.ParentProcessId -eq $mainPid) -or ($hostPid -gt 0 -and [int]$p.ParentProcessId -eq $hostPid)) { [void]$killIds.Add($id) }',
+    '}',
+    'if ($mainPid -gt 0 -and $mainPid -ne $PID) { Stop-Process -Id $mainPid -Force -ErrorAction SilentlyContinue }',
+    'Start-Sleep -Milliseconds 250',
+    'foreach ($id in $killIds) {',
+    '  if ($id -ne $PID) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }',
+    '}',
+    '$deadline = (Get-Date).AddSeconds(10)',
+    'while ((Get-Date) -lt $deadline) {',
+    '  $rem = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and ($_.ExecutablePath -ieq $exePath) })',
+    '  if ($rem.Count -eq 0) { break }',
+    '  foreach ($r in $rem) { Stop-Process -Id ([int]$r.ProcessId) -Force -ErrorAction SilentlyContinue }',
+    '  Start-Sleep -Milliseconds 200',
+    '}',
+    'Start-Sleep -Milliseconds 400',
+    'if ($launchArgs.Count -gt 0) {',
+    '  Start-Process -FilePath $exePath -ArgumentList $launchArgs',
+    '} else {',
+    '  Start-Process -FilePath $exePath',
+    '}',
+  ].join('\n')
+}
+
+function makeCleanRestartEnv() {
+  const cleanEnv = { ...process.env }
+  delete cleanEnv.ELECTRON_RUN_AS_NODE
+  delete cleanEnv.DSH_DESKTOP_NODE_EXECUTABLE
+  return cleanEnv
+}
+
+async function scheduleDesktopRestart() {
+  const now = Date.now()
+  if (now - lastRestartScheduledAt < 5000) {
+    return { alreadyScheduled: true, platform: process.platform }
+  }
+
+  if (process.platform === 'win32') {
+    const target = await resolveWin32DesktopTarget()
+    if (!target.supported) {
+      const err = new Error(target.reason || '当前非桌面端运行模式，无法自动重启')
+      err.statusCode = 400
+      throw err
+    }
+    const script = buildWin32RestartScript(target)
+    const encoded = Buffer.from(script, 'utf16le').toString('base64')
+    lastRestartScheduledAt = now
+    const child = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+      {
+        env: makeCleanRestartEnv(),
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      },
+    )
+    child.unref()
+    return { alreadyScheduled: false, platform: 'win32', exePath: target.exePath, preservedArgs: target.launchArgs.length }
+  }
+
+  if (process.platform === 'darwin') {
+    if (!isLikelyDesktopExe(process.execPath)) {
+      const err = new Error('当前非桌面端运行模式，无法自动重启')
+      err.statusCode = 400
+      throw err
+    }
+    const mainPid = Number.isInteger(process.ppid) && process.ppid > 0 ? process.ppid : 0
+    const appIdx = process.execPath.indexOf('.app/')
+    const appBundle = appIdx > 0 ? process.execPath.slice(0, appIdx + 4) : ''
+    const relaunchCmd = appBundle
+      ? `open -n "${appBundle.replace(/"/g, '\\"')}"`
+      : `"${process.execPath.replace(/"/g, '\\"')}" >/dev/null 2>&1 &`
+    const shScript = [
+      'unset ELECTRON_RUN_AS_NODE DSH_DESKTOP_NODE_EXECUTABLE',
+      'sleep 0.35',
+      mainPid > 0 ? `kill -TERM ${mainPid} 2>/dev/null || true` : ':',
+      mainPid > 0 ? `i=0; while kill -0 ${mainPid} 2>/dev/null && [ $i -lt 40 ]; do sleep 0.2; i=$((i+1)); done` : ':',
+      mainPid > 0 ? `kill -KILL ${mainPid} 2>/dev/null || true` : ':',
+      'sleep 0.4',
+      relaunchCmd,
+    ].join('; ')
+    lastRestartScheduledAt = now
+    const child = spawn('/bin/sh', ['-c', shScript], {
+      env: makeCleanRestartEnv(),
+      detached: true,
+      stdio: 'ignore',
+    })
+    child.unref()
+    return { alreadyScheduled: false, platform: 'darwin' }
+  }
+
+  if (!isLikelyDesktopExe(process.execPath)) {
+    const err = new Error('当前非桌面端运行模式，无法自动重启')
+    err.statusCode = 400
+    throw err
+  }
+  const mainPid = Number.isInteger(process.ppid) && process.ppid > 0 ? process.ppid : 0
+  const shScript = [
+    'unset ELECTRON_RUN_AS_NODE DSH_DESKTOP_NODE_EXECUTABLE',
+    'sleep 0.35',
+    mainPid > 0 ? `kill -TERM ${mainPid} 2>/dev/null || true` : ':',
+    mainPid > 0 ? `i=0; while kill -0 ${mainPid} 2>/dev/null && [ $i -lt 40 ]; do sleep 0.2; i=$((i+1)); done` : ':',
+    mainPid > 0 ? `kill -KILL ${mainPid} 2>/dev/null || true` : ':',
+    'sleep 0.4',
+    `nohup "${process.execPath.replace(/"/g, '\\"')}" >/dev/null 2>&1 &`,
+  ].join('; ')
+  lastRestartScheduledAt = now
+  const child = spawn('/bin/sh', ['-c', shScript], {
+    env: makeCleanRestartEnv(),
+    detached: true,
+    stdio: 'ignore',
+  })
+  child.unref()
+  return { alreadyScheduled: false, platform: process.platform }
+}
+
 export function apply(ctx) {
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
@@ -910,6 +1711,58 @@ export function apply(ctx) {
 
       disposers.push(webCtx.webServer.register({
         kind: 'exact',
+        path: '/api-chatgpt-look/workspaces',
+        handler: async (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+            return
+          }
+          try {
+            const urlObj = new URL(req.url || '/api-chatgpt-look/workspaces', 'http://localhost')
+            const sessionId = (urlObj.searchParams.get('sessionId') || '').trim()
+            const workspaces = listAvailableWorkspaces(ctx, sessionId)
+            res.writeHead(200, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: true, workspaces }))
+          } catch (err) {
+            res.writeHead(500, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
+          }
+        },
+      }))
+
+      disposers.push(webCtx.webServer.register({
+        kind: 'exact',
+        path: '/api-chatgpt-look/move-session',
+        handler: async (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+            return
+          }
+          try {
+            const body = await readJsonBody(req)
+            const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+            const targetWorkspaceId = typeof body.targetWorkspaceId === 'string' ? body.targetWorkspaceId.trim() : ''
+            const copyReferencedFiles = body.copyReferencedFiles !== false
+            if (!sessionId || !targetWorkspaceId) {
+              res.writeHead(400, JSON_HEADERS)
+              res.end(JSON.stringify({ ok: false, error: 'Missing sessionId or targetWorkspaceId' }))
+              return
+            }
+            const result = await moveSessionToWorkspace(ctx, { sessionId, targetWorkspaceId, copyReferencedFiles })
+            res.writeHead(200, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: true, ...result }))
+          } catch (err) {
+            const code = typeof err?.statusCode === 'number' ? err.statusCode : 500
+            res.writeHead(code, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
+          }
+        },
+      }))
+
+      disposers.push(webCtx.webServer.register({
+        kind: 'exact',
         path: '/api-chatgpt-look/config',
         handler: async (req, res) => {
           if (req.method === 'GET') {
@@ -940,6 +1793,66 @@ export function apply(ctx) {
           }
           res.writeHead(405, JSON_HEADERS)
           res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+        },
+      }))
+
+      disposers.push(webCtx.webServer.register({
+        kind: 'exact',
+        path: '/api-chatgpt-look/restart-status',
+        handler: async (req, res) => {
+          if (req.method !== 'GET') {
+            res.writeHead(405, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+            return
+          }
+          try {
+            const tasks = inspectActiveDesktopTasks(ctx)
+            const supported = isLikelyDesktopExe(process.execPath)
+            res.writeHead(200, JSON_HEADERS)
+            res.end(JSON.stringify({
+              ok: true,
+              supported,
+              platform: process.platform,
+              ...tasks,
+            }))
+          } catch (err) {
+            res.writeHead(500, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
+          }
+        },
+      }))
+
+      disposers.push(webCtx.webServer.register({
+        kind: 'exact',
+        path: '/api-chatgpt-look/restart-app',
+        handler: async (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+            return
+          }
+          try {
+            const body = await readJsonBody(req)
+            const force = body && body.force === true
+            const tasks = inspectActiveDesktopTasks(ctx)
+            if (tasks.hasActiveTasks && !force) {
+              res.writeHead(409, JSON_HEADERS)
+              res.end(JSON.stringify({
+                ok: false,
+                code: 'ACTIVE_TASKS',
+                ...tasks,
+                error: '当前有正在运行中的对话或后台任务，确认强制重启后再继续',
+              }))
+              return
+            }
+            const result = await scheduleDesktopRestart()
+            res.writeHead(200, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: true, ...result }))
+          } catch (err) {
+            const code = typeof err?.statusCode === 'number' ? err.statusCode : 500
+            res.writeHead(code, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
+          }
         },
       }))
 

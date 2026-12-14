@@ -36,6 +36,11 @@ window.__ModuleLoader__.load({
             confirmBeforeDelete: true,
           },
           archivedPurgeMenu: true,
+          sessionMoveMenu: true,
+          restartButton: {
+            enabled: true,
+            confirmBeforeRestart: true,
+          },
         },
         appearance: {
           enabled: true,
@@ -101,6 +106,7 @@ window.__ModuleLoader__.load({
       if (!raw || typeof raw !== 'object') return d
       const rf = raw.features && typeof raw.features === 'object' ? raw.features : {}
       const rma = rf.messageActions && typeof rf.messageActions === 'object' ? rf.messageActions : {}
+      const rrb = rf.restartButton && typeof rf.restartButton === 'object' ? rf.restartButton : {}
       const ra = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {}
       const rt = ra.typography && typeof ra.typography === 'object' ? ra.typography : {}
       const rl = ra.layout && typeof ra.layout === 'object' ? ra.layout : {}
@@ -122,6 +128,11 @@ window.__ModuleLoader__.load({
             confirmBeforeDelete: pickBool(rma.confirmBeforeDelete, d.features.messageActions.confirmBeforeDelete),
           },
           archivedPurgeMenu: pickBool(rf.archivedPurgeMenu, d.features.archivedPurgeMenu),
+          sessionMoveMenu: pickBool(rf.sessionMoveMenu, d.features.sessionMoveMenu),
+          restartButton: {
+            enabled: pickBool(rrb.enabled, d.features.restartButton.enabled),
+            confirmBeforeRestart: pickBool(rrb.confirmBeforeRestart, d.features.restartButton.confirmBeforeRestart),
+          },
         },
         appearance: {
           enabled: pickBool(ra.enabled, d.appearance.enabled),
@@ -362,6 +373,66 @@ window.__ModuleLoader__.load({
   outline-offset: 1px;
 }
 
+/* --- Sidebar header restart button (next to DeepSeek Harness logo) --------- */
+.dsh-cl-restart-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0 2px 0 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 7px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.68));
+  cursor: pointer;
+  flex: none;
+  -webkit-app-region: no-drag;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.dsh-cl-restart-btn svg {
+  transition: transform 240ms ease;
+}
+
+.dsh-cl-restart-btn:hover {
+  color: var(--dsw-alias-label-primary, #1b1b1b);
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.07));
+}
+
+.dsh-cl-restart-btn:hover svg {
+  transform: rotate(45deg);
+}
+
+.dsh-cl-restart-btn:active svg {
+  transform: rotate(135deg);
+}
+
+.dsh-cl-restart-btn:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, #5e6ad2);
+  outline-offset: -1px;
+}
+
+.dsh-cl-restart-btn:disabled {
+  cursor: progress;
+  opacity: 0.72;
+}
+
+.dsh-cl-restart-btn.dsh-cl-restart-btn-busy svg {
+  animation: dsh-cl-spin 0.85s linear infinite;
+}
+
+@keyframes dsh-cl-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+[class*="collapsed"] .dsh-cl-restart-btn,
+[class*="fading"] .dsh-cl-restart-btn {
+  display: none !important;
+}
+
 .dsh-cl-confirm-backdrop {
   position: fixed;
   inset: 0;
@@ -430,6 +501,99 @@ window.__ModuleLoader__.load({
 .dsh-cl-confirm-btn-danger:hover {
   background: #b8251c;
   border-color: #b8251c;
+}
+
+.dsh-cl-confirm-btn-primary {
+  border-color: var(--dsw-alias-brand-primary, #5e6ad2);
+  background: var(--dsw-alias-brand-primary, #5e6ad2);
+  color: #ffffff;
+}
+
+.dsh-cl-confirm-btn-primary:hover {
+  filter: brightness(0.94);
+}
+
+.dsh-cl-confirm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dsh-cl-move-dialog {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.dsh-cl-move-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(320px, 48vh);
+  overflow-y: auto;
+  margin: 0 0 14px;
+  padding: 2px;
+}
+
+.dsh-cl-move-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(27, 27, 27, 0.14));
+  background: var(--dsw-alias-bg-layer1, rgba(0, 0, 0, 0.02));
+  color: var(--dsw-alias-label-primary, #1b1b1b);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.dsh-cl-move-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(27, 27, 27, 0.06));
+}
+
+.dsh-cl-move-item-active {
+  border-color: var(--dsw-alias-brand-primary, #5e6ad2);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #5e6ad2) 10%, transparent);
+}
+
+.dsh-cl-move-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.dsh-cl-move-item-count {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.6));
+}
+
+.dsh-cl-move-item-path {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.62));
+  word-break: break-all;
+}
+
+.dsh-cl-move-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.78));
+  cursor: pointer;
+  user-select: none;
+}
+
+.dsh-cl-move-check input {
+  margin-top: 2px;
+  cursor: pointer;
 }
 
 .dsh-cl-toast {
@@ -848,7 +1012,8 @@ body [data-chat-flow-kind="assistant-step"] [class*="markdown"] li > p {
 }
 
 body [data-chat-flow-kind="assistant-step"] [class*="markdown"] > :is([class*="tableScroll"], [class*="fenceSeat"], .md-code-block) {
-  margin: ${l.paragraphTop}px 0 ${l.paragraphBottom}px !important;
+  margin-top: ${l.paragraphTop}px !important;
+  margin-bottom: ${l.paragraphBottom}px !important;
 }
 
 body [data-chat-flow-kind="assistant-step"] [class*="markdown"] blockquote {
@@ -1214,7 +1379,7 @@ body:not([data-ds-dark-theme]) ::selection {
       setTimeout(() => { el.remove() }, durationMs)
     }
 
-    function showConfirmDialog({ title: titleText, desc: descText, confirmLabel = '确认删除', danger = true }) {
+    function showConfirmDialog({ title: titleText, desc: descText, confirmLabel = '确认删除', danger = true, primary = false }) {
       return new Promise((resolve) => {
         const backdrop = document.createElement('div')
         backdrop.className = 'dsh-cl-confirm-backdrop'
@@ -1242,7 +1407,11 @@ body:not([data-ds-dark-theme]) ::selection {
 
         const confirmBtn = document.createElement('button')
         confirmBtn.type = 'button'
-        confirmBtn.className = danger ? 'dsh-cl-confirm-btn dsh-cl-confirm-btn-danger' : 'dsh-cl-confirm-btn'
+        confirmBtn.className = danger
+          ? 'dsh-cl-confirm-btn dsh-cl-confirm-btn-danger'
+          : primary
+            ? 'dsh-cl-confirm-btn dsh-cl-confirm-btn-primary'
+            : 'dsh-cl-confirm-btn'
         confirmBtn.textContent = confirmLabel
 
         let settled = false
@@ -1279,6 +1448,129 @@ body:not([data-ds-dark-theme]) ::selection {
           : '将从界面移除这条回答，并同步从后续对话的上下文中剔除（不会删除你的提问）。',
         confirmLabel: '确认删除',
         danger: true,
+      })
+    }
+
+    function showMoveWorkspaceDialog({ sessionTitle, workspaces }) {
+      return new Promise((resolve) => {
+        const currentWs = workspaces.find((w) => w.hasSession) || null
+        const candidates = workspaces.filter((w) => !w.hasSession)
+        if (candidates.length === 0) {
+          showNoticeToast('没有其他可移入的工作区', { error: true })
+          resolve(null)
+          return
+        }
+
+        const backdrop = document.createElement('div')
+        backdrop.className = 'dsh-cl-confirm-backdrop'
+        backdrop.setAttribute('role', 'dialog')
+        backdrop.setAttribute('aria-modal', 'true')
+
+        const dialog = document.createElement('div')
+        dialog.className = 'dsh-cl-confirm-dialog dsh-cl-move-dialog'
+
+        const title = document.createElement('h3')
+        title.className = 'dsh-cl-confirm-title'
+        title.textContent = '移动对话到其他工作区'
+
+        const desc = document.createElement('p')
+        desc.className = 'dsh-cl-confirm-desc'
+        desc.textContent = currentWs
+          ? `对话「${sessionTitle}」当前位于「${currentWs.title}」，请选择要移入的目标工作区：`
+          : `请选择对话「${sessionTitle}」要移入的目标工作区：`
+
+        let selectedId = candidates[0].id
+        const listEl = document.createElement('div')
+        listEl.className = 'dsh-cl-move-list'
+
+        const itemEls = []
+        const updateSelection = (id) => {
+          selectedId = id
+          for (const { el, wsId } of itemEls) {
+            el.classList.toggle('dsh-cl-move-item-active', wsId === selectedId)
+          }
+        }
+
+        for (const ws of candidates) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'dsh-cl-move-item'
+          const top = document.createElement('div')
+          top.className = 'dsh-cl-move-item-top'
+          const nameSpan = document.createElement('span')
+          nameSpan.textContent = ws.title
+          const cntSpan = document.createElement('span')
+          cntSpan.className = 'dsh-cl-move-item-count'
+          cntSpan.textContent = `${ws.sessionCount} 条对话`
+          top.append(nameSpan, cntSpan)
+
+          const pathSpan = document.createElement('div')
+          pathSpan.className = 'dsh-cl-move-item-path'
+          pathSpan.textContent = ws.path
+
+          btn.append(top, pathSpan)
+          btn.addEventListener('click', () => updateSelection(ws.id))
+          btn.addEventListener('dblclick', () => {
+            updateSelection(ws.id)
+            close({ targetWorkspaceId: selectedId, copyReferencedFiles: checkInput.checked })
+          })
+          itemEls.push({ el: btn, wsId: ws.id })
+          listEl.append(btn)
+        }
+        updateSelection(selectedId)
+
+        const checkLabel = document.createElement('label')
+        checkLabel.className = 'dsh-cl-move-check'
+        const checkInput = document.createElement('input')
+        checkInput.type = 'checkbox'
+        checkInput.checked = true
+        const checkText = document.createElement('span')
+        checkText.textContent = '同时复制对话引用的原工作区文档/图片到目标目录并自动重写链接（不删原件）'
+        checkLabel.append(checkInput, checkText)
+
+        const actions = document.createElement('div')
+        actions.className = 'dsh-cl-confirm-actions'
+
+        const cancelBtn = document.createElement('button')
+        cancelBtn.type = 'button'
+        cancelBtn.className = 'dsh-cl-confirm-btn'
+        cancelBtn.textContent = '取消'
+
+        const confirmBtn = document.createElement('button')
+        confirmBtn.type = 'button'
+        confirmBtn.className = 'dsh-cl-confirm-btn dsh-cl-confirm-btn-primary'
+        confirmBtn.textContent = '确认移动'
+
+        let settled = false
+        const close = (result) => {
+          if (settled) return
+          settled = true
+          window.removeEventListener('keydown', onKeyDown, true)
+          backdrop.remove()
+          resolve(result)
+        }
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null) }
+          else if (e.key === 'Enter') {
+            e.preventDefault()
+            e.stopPropagation()
+            close({ targetWorkspaceId: selectedId, copyReferencedFiles: checkInput.checked })
+          }
+        }
+
+        cancelBtn.addEventListener('click', () => close(null))
+        confirmBtn.addEventListener('click', () => close({
+          targetWorkspaceId: selectedId,
+          copyReferencedFiles: checkInput.checked,
+        }))
+        backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(null) })
+        window.addEventListener('keydown', onKeyDown, true)
+
+        actions.append(cancelBtn, confirmBtn)
+        dialog.append(title, desc, listEl, checkLabel, actions)
+        backdrop.append(dialog)
+        document.body.append(backdrop)
+        confirmBtn.focus()
       })
     }
 
@@ -1465,6 +1757,150 @@ body:not([data-ds-dark-theme]) ::selection {
       }
     }
 
+    // ── Sidebar logo-row Restart DSH button ─────────────────────────────────
+    const RESTART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>'
+
+    function installRestartButtonFeature(configStore) {
+      let rafId = 0
+      let disposed = false
+      let busy = false
+
+      const setButtonsBusy = (nextBusy) => {
+        busy = nextBusy
+        for (const btn of document.querySelectorAll('.dsh-cl-restart-btn')) {
+          btn.disabled = nextBusy
+          btn.classList.toggle('dsh-cl-restart-btn-busy', nextBusy)
+        }
+      }
+
+      const handleRestartClick = async () => {
+        if (busy || disposed) return
+        const rbCfg = configStore.get().features.restartButton
+        let status = null
+        try {
+          const stResp = await fetch('/api-chatgpt-look/restart-status')
+          const stData = await stResp.json().catch(() => null)
+          if (stResp.ok && stData && stData.ok) status = stData
+        } catch {}
+        if (disposed) return
+
+        if (status && status.supported === false) {
+          showNoticeToast('当前非桌面端运行模式，暂不支持一键重启', { error: true })
+          return
+        }
+
+        const hasActive = Boolean(status && status.hasActiveTasks)
+        if (hasActive) {
+          const agentCount = Array.isArray(status.activeAgents) ? status.activeAgents.length : 0
+          const jobCount = typeof status.activeJobCount === 'number' ? status.activeJobCount : 0
+          const parts = []
+          if (agentCount > 0) parts.push(`${agentCount} 个运行中的对话`)
+          if (jobCount > 0) parts.push(`${jobCount} 个后台任务`)
+          const summary = parts.length > 0 ? parts.join('、') : '活跃任务'
+          const confirmed = await showConfirmDialog({
+            title: '当前有运行中的任务，仍要重启 DSH？',
+            desc: `检测到 ${summary}正在运行。强制重启会立即中断这些任务并重新启动 DeepSeek Harness。`,
+            confirmLabel: '强制重启',
+            danger: true,
+          })
+          if (!confirmed || disposed) return
+        } else if (rbCfg.confirmBeforeRestart) {
+          const confirmed = await showConfirmDialog({
+            title: '重启 DeepSeek Harness？',
+            desc: '将关闭当前应用并立即重新启动，用于重新加载插件、工作区或刷新客户端状态。',
+            confirmLabel: '立即重启',
+            danger: false,
+            primary: true,
+          })
+          if (!confirmed || disposed) return
+        }
+
+        setButtonsBusy(true)
+        try {
+          const resp = await fetch('/api-chatgpt-look/restart-app', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ force: true }),
+          })
+          const data = await resp.json().catch(() => null)
+          if (!resp.ok || !data || !data.ok) {
+            setButtonsBusy(false)
+            showNoticeToast(`重启失败：${(data && data.error) || `HTTP ${resp.status}`}`, { error: true, durationMs: 5000 })
+            return
+          }
+          showNoticeToast('正在重启 DeepSeek Harness，请稍候…', { durationMs: 8000 })
+          // Safety reset in case window stays alive unexpectedly
+          setTimeout(() => { if (!disposed) setButtonsBusy(false) }, 12000)
+        } catch (err) {
+          setButtonsBusy(false)
+          showNoticeToast(`重启失败：${String((err && err.message) || err)}`, { error: true, durationMs: 5000 })
+        }
+      }
+
+      const createButton = () => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'dsh-cl-restart-btn'
+        btn.title = '重启 DeepSeek Harness'
+        btn.setAttribute('aria-label', '重启 DeepSeek Harness')
+        btn.innerHTML = RESTART_SVG
+        if (busy) {
+          btn.disabled = true
+          btn.classList.add('dsh-cl-restart-btn-busy')
+        }
+        btn.addEventListener('click', (ev) => {
+          ev.preventDefault()
+          ev.stopPropagation()
+          handleRestartClick()
+        })
+        return btn
+      }
+
+      const reconcileNow = () => {
+        if (disposed) return
+        const enabled = Boolean(configStore.get().features.restartButton.enabled)
+        if (!enabled) {
+          for (const btn of document.querySelectorAll('.dsh-cl-restart-btn')) btn.remove()
+          return
+        }
+
+        const logoRows = document.querySelectorAll('[class*="logoRow"]')
+        for (const row of logoRows) {
+          if (!row.querySelector('[class*="brand"]')) continue
+          if (row.querySelector('.dsh-cl-restart-btn')) continue
+          const btn = createButton()
+          // Insert before an in-flow toggle button (non-Windows) or at the trailing edge (Windows)
+          const toggle = row.querySelector('[class*="toggle"]')
+          if (toggle && toggle.parentElement === row) {
+            row.insertBefore(btn, toggle)
+          } else {
+            row.append(btn)
+          }
+        }
+      }
+
+      const scheduleReconcile = () => {
+        if (disposed || rafId) return
+        rafId = requestAnimationFrame(() => {
+          rafId = 0
+          reconcileNow()
+        })
+      }
+
+      const unsubConfig = configStore.subscribe(scheduleReconcile)
+      const observer = new MutationObserver(scheduleReconcile)
+      observer.observe(document.body, { childList: true, subtree: true })
+      scheduleReconcile()
+
+      return () => {
+        disposed = true
+        unsubConfig()
+        observer.disconnect()
+        if (rafId) cancelAnimationFrame(rafId)
+        for (const btn of document.querySelectorAll('.dsh-cl-restart-btn')) btn.remove()
+      }
+    }
+
     // ── Plugin Settings Page UI (mounted ONLY in plugins.bundle.config) ─────
     function createSettingsPanelComponent(configStore) {
       if (!React) return null
@@ -1624,6 +2060,16 @@ body:not([data-ds-dark-theme]) ::selection {
           }), { immediate })
         }
 
+        const patchRestartBtn = (patch, immediate = true) => {
+          configStore.update((prev) => ({
+            ...prev,
+            features: {
+              ...prev.features,
+              restartButton: { ...prev.features.restartButton, ...patch },
+            },
+          }), { immediate })
+        }
+
         const patchAppearance = (patch, immediate = false) => {
           configStore.update((prev) => ({
             ...prev,
@@ -1717,6 +2163,7 @@ body:not([data-ds-dark-theme]) ::selection {
         }
 
         const ma = cfg.features.messageActions
+        const rb = cfg.features.restartButton
         const ap = cfg.appearance
         const ty = ap.typography
         const la = ap.layout
@@ -1821,6 +2268,26 @@ body:not([data-ds-dark-theme]) ::selection {
               hint: '仅在左侧栏已归档列表中显示，带二次确认，永久删除本地对话日志与缓存（绝不删除工作区里的项目文件）',
               checked: cfg.features.archivedPurgeMenu,
               onChange: (v) => patchFeatures({ archivedPurgeMenu: v }),
+            }),
+            h(ToggleRow, {
+              label: '对话右键显示「移动到工作区…」',
+              hint: '在左侧栏任意对话的右键菜单中添加跨工作区移动入口，自动重写 cwd 并同步复制引用的文档/图片',
+              checked: cfg.features.sessionMoveMenu,
+              onChange: (v) => patchFeatures({ sessionMoveMenu: v }),
+            }),
+            h(ToggleRow, {
+              label: '侧栏顶部显示「重启 DSH」快捷按钮',
+              hint: '在左上角 DeepSeek Harness 标识右侧添加一键重启按钮（自动保留启动参数并检测运行中的任务）',
+              checked: rb.enabled,
+              onChange: (v) => patchRestartBtn({ enabled: v }),
+            }),
+            h(ToggleRow, {
+              label: '点击重启按钮前弹出确认框',
+              hint: '关闭后无活跃任务时点击即直接重启；若有运行中的对话/后台任务仍会强制弹窗提醒',
+              checked: rb.confirmBeforeRestart,
+              onChange: (v) => patchRestartBtn({ confirmBeforeRestart: v }),
+              indent: true,
+              disabled: !rb.enabled,
             }),
           ),
 
@@ -2140,6 +2607,71 @@ body:not([data-ds-dark-theme]) ::selection {
 
         // Feature: Message delete buttons & persistent hiding
         ctx.effect(() => installMessageDeleteFeature(configStore), `${PLUGIN_ID}: message delete buttons and hiding`)
+
+        // Feature: Sidebar header Restart DSH button
+        ctx.effect(() => installRestartButtonFeature(configStore), `${PLUGIN_ID}: sidebar header restart DSH button`)
+
+        // Feature: Move session to another workspace context menu
+        ctx.inject(['contextMenus', 'workspaces', 'sessions'], (menuCtx) => {
+          menuCtx.effect(() => menuCtx.contextMenus.register({
+            id: `${PLUGIN_ID}.session.move`,
+            target: 'session',
+            order: 850,
+            observe: () => [menuCtx.workspaces.list, configStore],
+            resolve: (target) => {
+              if (!configStore.get().features.sessionMoveMenu) return []
+              const sid = target && typeof target.sessionId === 'string' ? target.sessionId : ''
+              if (!sid) return []
+              return [{
+                id: 'move-session-workspace',
+                label: '移动到工作区…',
+                icon: { key: 'workspace.folder' },
+                separatorBefore: true,
+                run: async () => {
+                  const row = menuCtx.sessions.list.getSnapshot()?.byId?.[sid]
+                  const displayTitle = (row && typeof row.title === 'string' && row.title.trim())
+                    ? row.title.trim()
+                    : sid
+                  try {
+                    const wsResp = await fetch(`/api-chatgpt-look/workspaces?sessionId=${encodeURIComponent(sid)}`)
+                    const wsData = await wsResp.json().catch(() => null)
+                    if (!wsResp.ok || !wsData || !wsData.ok || !Array.isArray(wsData.workspaces)) {
+                      showNoticeToast(`读取工作区列表失败：${(wsData && wsData.error) || `HTTP ${wsResp.status}`}`, { error: true })
+                      return
+                    }
+                    const choice = await showMoveWorkspaceDialog({
+                      sessionTitle: displayTitle,
+                      workspaces: wsData.workspaces,
+                    })
+                    if (!choice || !choice.targetWorkspaceId) return
+                    showNoticeToast(`正在移动「${displayTitle}」…`, { durationMs: 2500 })
+                    const resp = await fetch('/api-chatgpt-look/move-session', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        sessionId: sid,
+                        targetWorkspaceId: choice.targetWorkspaceId,
+                        copyReferencedFiles: choice.copyReferencedFiles,
+                      }),
+                    })
+                    const data = await resp.json().catch(() => null)
+                    if (!resp.ok || !data || !data.ok) {
+                      showNoticeToast(`移动失败：${(data && data.error) || `HTTP ${resp.status}`}`, { error: true, durationMs: 5000 })
+                      return
+                    }
+                    const targetName = data.toWorkspace?.title || choice.targetWorkspaceId
+                    const fileNote = data.copiedFiles > 0 ? `（已同步 ${data.copiedFiles} 个文档/图片）` : ''
+                    const reloadNote = data.needsReload ? '，刷新/重启 DSH 后侧栏即显示在新位置' : ''
+                    showNoticeToast(`已将「${displayTitle}」移动到「${targetName}」${fileNote}${reloadNote}`, { durationMs: 4200 })
+                  } catch (err) {
+                    console.error(`[${PLUGIN_ID}] move-session failed:`, err)
+                    showNoticeToast(`移动失败：${String((err && err.message) || err)}`, { error: true, durationMs: 5000 })
+                  }
+                },
+              }]
+            },
+          }), `${PLUGIN_ID}: session move to workspace menu`)
+        })
 
         // Feature: Archived session permanent delete context menu
         ctx.inject(['contextMenus', 'workspaces', 'sessions'], (menuCtx) => {
