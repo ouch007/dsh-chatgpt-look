@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ChatGPT Look & UX Enhancements",
-    "description": "Live-configurable ChatGPT typography, reading width, spacing, light-mode colors, plus per-message delete, Ctrl+Click default-app open, move session across workspaces, archived session purge, and a sidebar one-click DSH restart button."
+    "description": "Live floating appearance drawer (typography, paragraph spacing, light-mode colors), composer-dock reading width slider, plus per-message delete, Ctrl+Click default-app open, move session across workspaces, session handoff, archived purge, one-click DSH restart, and sidebar/plugin-page cleanup."
   }
 }

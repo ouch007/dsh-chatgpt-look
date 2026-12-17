@@ -28,19 +28,16 @@ window.__ModuleLoader__.load({
         version: 1,
         features: {
           ctrlClickOpenExternal: true,
-          messageActions: {
-            enabled: true,
-            hideFeedbackButtons: true,
-            deleteUserMessage: true,
-            deleteAssistantMessage: true,
-            confirmBeforeDelete: true,
-          },
+          hideFeedbackButtons: true,
+          deleteMessage: true,
           archivedPurgeMenu: true,
           sessionMoveMenu: true,
-          restartButton: {
-            enabled: true,
-            confirmBeforeRestart: true,
-          },
+          sessionHandoffMenu: true,
+          restartButton: true,
+          hideUpdateIndicator: true,
+          sidebarPluginsOnly: true,
+          reorderPluginGroups: true,
+          composerWidthSlider: true,
         },
         appearance: {
           enabled: true,
@@ -54,17 +51,14 @@ window.__ModuleLoader__.load({
             composerFontSize: 18,
             composerRadius: 22,
             sidebarItemFontSize: 13,
-            sidebarHeaderFontSize: 14,
           },
           layout: {
-            contentWidthMode: 'fixed',
             contentWidth: 1400,
             paragraphTop: 20,
             paragraphBottom: 4,
             headingTop: 24,
             headingBottom: 8,
             listIndent: 33,
-            messageGap: 12,
           },
           colors: {
             enabled: true,
@@ -105,34 +99,52 @@ window.__ModuleLoader__.load({
       const d = createDefaultConfig()
       if (!raw || typeof raw !== 'object') return d
       const rf = raw.features && typeof raw.features === 'object' ? raw.features : {}
-      const rma = rf.messageActions && typeof rf.messageActions === 'object' ? rf.messageActions : {}
-      const rrb = rf.restartButton && typeof rf.restartButton === 'object' ? rf.restartButton : {}
+      const rma = rf.messageActions && typeof rf.messageActions === 'object' ? rf.messageActions : null
+      const rrb = rf.restartButton && typeof rf.restartButton === 'object' ? rf.restartButton : null
       const ra = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {}
       const rt = ra.typography && typeof ra.typography === 'object' ? ra.typography : {}
       const rl = ra.layout && typeof ra.layout === 'object' ? ra.layout : {}
       const rc = ra.colors && typeof ra.colors === 'object' ? ra.colors : {}
 
-      const widthMode = rl.contentWidthMode === 'full' || rl.contentWidthMode === 'native' || rl.contentWidthMode === 'fixed'
-        ? rl.contentWidthMode
-        : d.appearance.layout.contentWidthMode
+      const hideFeedbackButtons = typeof rf.hideFeedbackButtons === 'boolean'
+        ? rf.hideFeedbackButtons
+        : rma
+          ? (rma.enabled !== false && rma.hideFeedbackButtons !== false)
+          : d.features.hideFeedbackButtons
+
+      const deleteMessage = typeof rf.deleteMessage === 'boolean'
+        ? rf.deleteMessage
+        : rma
+          ? (rma.enabled !== false && (rma.deleteUserMessage !== false || rma.deleteAssistantMessage !== false))
+          : d.features.deleteMessage
+
+      const restartButton = typeof rf.restartButton === 'boolean'
+        ? rf.restartButton
+        : rrb
+          ? pickBool(rrb.enabled, d.features.restartButton)
+          : d.features.restartButton
+
+      let contentWidth = d.appearance.layout.contentWidth
+      if (rl.contentWidth === 0 || (rl.contentWidthMode === 'full' && rl.contentWidth !== 0 && !('composerWidthSlider' in rf))) {
+        contentWidth = 0
+      } else if (rl.contentWidth !== undefined) {
+        contentWidth = clampNum(rl.contentWidth, 720, 2400, d.appearance.layout.contentWidth)
+      }
 
       return {
         version: 1,
         features: {
           ctrlClickOpenExternal: pickBool(rf.ctrlClickOpenExternal, d.features.ctrlClickOpenExternal),
-          messageActions: {
-            enabled: pickBool(rma.enabled, d.features.messageActions.enabled),
-            hideFeedbackButtons: pickBool(rma.hideFeedbackButtons, d.features.messageActions.hideFeedbackButtons),
-            deleteUserMessage: pickBool(rma.deleteUserMessage, d.features.messageActions.deleteUserMessage),
-            deleteAssistantMessage: pickBool(rma.deleteAssistantMessage, d.features.messageActions.deleteAssistantMessage),
-            confirmBeforeDelete: pickBool(rma.confirmBeforeDelete, d.features.messageActions.confirmBeforeDelete),
-          },
+          hideFeedbackButtons,
+          deleteMessage,
           archivedPurgeMenu: pickBool(rf.archivedPurgeMenu, d.features.archivedPurgeMenu),
           sessionMoveMenu: pickBool(rf.sessionMoveMenu, d.features.sessionMoveMenu),
-          restartButton: {
-            enabled: pickBool(rrb.enabled, d.features.restartButton.enabled),
-            confirmBeforeRestart: pickBool(rrb.confirmBeforeRestart, d.features.restartButton.confirmBeforeRestart),
-          },
+          sessionHandoffMenu: pickBool(rf.sessionHandoffMenu, d.features.sessionHandoffMenu),
+          restartButton,
+          hideUpdateIndicator: pickBool(rf.hideUpdateIndicator, d.features.hideUpdateIndicator),
+          sidebarPluginsOnly: pickBool(rf.sidebarPluginsOnly, d.features.sidebarPluginsOnly),
+          reorderPluginGroups: pickBool(rf.reorderPluginGroups, d.features.reorderPluginGroups),
+          composerWidthSlider: pickBool(rf.composerWidthSlider, d.features.composerWidthSlider),
         },
         appearance: {
           enabled: pickBool(ra.enabled, d.appearance.enabled),
@@ -146,17 +158,14 @@ window.__ModuleLoader__.load({
             composerFontSize: clampNum(rt.composerFontSize, 12, 24, d.appearance.typography.composerFontSize),
             composerRadius: clampNum(rt.composerRadius, 8, 32, d.appearance.typography.composerRadius),
             sidebarItemFontSize: clampNum(rt.sidebarItemFontSize, 11, 18, d.appearance.typography.sidebarItemFontSize),
-            sidebarHeaderFontSize: clampNum(rt.sidebarHeaderFontSize, 11, 20, d.appearance.typography.sidebarHeaderFontSize),
           },
           layout: {
-            contentWidthMode: widthMode,
-            contentWidth: clampNum(rl.contentWidth, 720, 2400, d.appearance.layout.contentWidth),
+            contentWidth,
             paragraphTop: clampNum(rl.paragraphTop, 2, 44, d.appearance.layout.paragraphTop),
             paragraphBottom: clampNum(rl.paragraphBottom, 0, 28, d.appearance.layout.paragraphBottom),
             headingTop: clampNum(rl.headingTop, 6, 48, d.appearance.layout.headingTop),
             headingBottom: clampNum(rl.headingBottom, 0, 28, d.appearance.layout.headingBottom),
             listIndent: clampNum(rl.listIndent, 14, 52, d.appearance.layout.listIndent),
-            messageGap: clampNum(rl.messageGap, 0, 44, d.appearance.layout.messageGap),
           },
           colors: {
             enabled: pickBool(rc.enabled, d.appearance.colors.enabled),
@@ -918,13 +927,323 @@ window.__ModuleLoader__.load({
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary, rgba(27, 27, 27, 0.55));
 }
+
+.dsh-cl-cfg-btn-primary {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-brand-primary, #5e6ad2);
+  background: var(--dsw-alias-brand-primary, #5e6ad2);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: filter 120ms ease, opacity 120ms ease;
+}
+
+.dsh-cl-cfg-btn-primary:hover {
+  filter: brightness(0.94);
+}
+
+/* --- Composer bottom dock width slider ------------------------------------ */
+.dsh-cl-width-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--dsw-alias-label-tertiary, rgba(27, 27, 27, 0.62));
+  font-size: 11.5px;
+  line-height: 1;
+  user-select: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.dsh-cl-width-dock:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.055));
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.85));
+}
+
+.dsh-cl-width-dock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.dsh-cl-width-dock-range {
+  width: 78px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--dsw-alias-brand-primary, #5e6ad2);
+  cursor: ew-resize;
+  opacity: 0.82;
+  transition: opacity 120ms ease;
+}
+
+.dsh-cl-width-dock:hover .dsh-cl-width-dock-range {
+  opacity: 1;
+}
+
+.dsh-cl-width-dock-val {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* --- Floating live appearance drawer (mounted on document.body) ----------- */
+.dsh-cl-drawer {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 99980;
+  width: min(356px, calc(100vw - 24px));
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-overlay, #f4f2ef);
+  color: var(--dsw-alias-label-primary, #1b1b1b);
+  border: 1px solid var(--dsw-alias-border-l2, rgba(27, 27, 27, 0.16));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  font-family: var(--dsh-font-family-text, sans-serif);
+  font-size: 12.5px;
+  overflow: hidden;
+}
+
+.dsh-cl-drawer-collapsed {
+  width: auto;
+  max-height: none;
+}
+
+.dsh-cl-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
+  background: var(--dsw-alias-bg-layer-1, rgba(0, 0, 0, 0.025));
+  cursor: move;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.dsh-cl-drawer-collapsed .dsh-cl-drawer-head {
+  border-bottom: none;
+}
+
+.dsh-cl-drawer-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-cl-drawer-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dsh-cl-drawer-badge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(94, 106, 210, 0.12);
+  color: var(--dsw-alias-brand-primary, #5e6ad2);
+  white-space: nowrap;
+}
+
+.dsh-cl-drawer-head-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dsh-cl-drawer-icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.7));
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.dsh-cl-drawer-icon-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.07));
+  color: var(--dsw-alias-label-primary, #1b1b1b);
+}
+
+.dsh-cl-drawer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.08));
+  flex-shrink: 0;
+}
+
+.dsh-cl-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dsh-cl-drawer-sec {
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.09));
+  background: var(--dsw-alias-bg-layer-1, rgba(0, 0, 0, 0.02));
+  overflow: hidden;
+}
+
+.dsh-cl-drawer-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.06));
+}
+
+.dsh-cl-drawer-sec-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-cl-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, 0.05));
+}
+
+.dsh-cl-drawer-row:last-child {
+  border-bottom: none;
+}
+
+.dsh-cl-drawer-row-label {
+  font-size: 12px;
+  color: var(--dsw-alias-label-primary, inherit);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dsh-cl-drawer-range {
+  width: 100px;
+  accent-color: var(--dsw-alias-brand-primary, #5e6ad2);
+  cursor: pointer;
+}
+
+.dsh-cl-drawer-val {
+  min-width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+/* --- Session Handoff Dialog ----------------------------------------------- */
+.dsh-cl-handoff-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.dsh-cl-handoff-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.dsh-cl-handoff-chip {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.78));
+}
+
+.dsh-cl-handoff-chip-ok {
+  background: rgba(52, 122, 86, 0.12);
+  color: #266343;
+}
+
+.dsh-cl-handoff-chip-warn {
+  background: rgba(217, 48, 37, 0.12);
+  color: #b8251c;
+}
+
+.dsh-cl-handoff-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 12px;
+}
+
+.dsh-cl-handoff-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary, rgba(27, 27, 27, 0.8));
+}
+
+.dsh-cl-handoff-input,
+.dsh-cl-handoff-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(27, 27, 27, 0.18));
+  background: var(--dsw-alias-bg-base, #ffffff);
+  color: var(--dsw-alias-label-primary, #1b1b1b);
+  font-family: var(--dsh-font-family-text, sans-serif);
+  font-size: 12.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dsh-cl-handoff-input:focus,
+.dsh-cl-handoff-textarea:focus {
+  outline: 2px solid var(--dsw-focus-ring-color, #5e6ad2);
+  outline-offset: -1px;
+}
 `
 
     function buildRuntimeCss(cfg) {
       const chunks = [BASE_PLUGIN_CSS]
 
-      // Merged feature: hide built-in Like ("好的回答") / Dislike ("有问题的回答") buttons
-      if (cfg.features.messageActions.enabled && cfg.features.messageActions.hideFeedbackButtons) {
+      // Feature: hide built-in Like ("好的回答") / Dislike ("有问题的回答") buttons
+      if (cfg.features.hideFeedbackButtons) {
         chunks.push(`
 /* --- Hide built-in message feedback (Like / Dislike) buttons -------------- */
 [data-clock="end"] button[aria-pressed],
@@ -937,12 +1256,72 @@ window.__ModuleLoader__.load({
 `)
       }
 
+      // Feature: hide sidebar footer "New version / Update" indicator & collapsed sidebar update badge
+      // Scoped strictly to DesktopUpdateIndicator (has aria-disabled, no data-phase) so ConnectionIndicator is untouched.
+      if (cfg.features.hideUpdateIndicator) {
+        chunks.push(`
+/* --- Hide sidebar footer desktop update prompt & collapsed update dot ----- */
+[data-slot="sidebar.settings"] button[class*="indicator"][aria-disabled]:not([data-phase]),
+[class*="settingsArea"] button[class*="indicator"][aria-disabled]:not([data-phase]),
+[data-slot="sidebar.toggle.badge"] {
+  display: none !important;
+}
+`)
+      }
+
+      // Feature: simplify sidebar top navigation (keep only "Plugins", hide unpinnable entries & "More")
+      if (cfg.features.sidebarPluginsOnly) {
+        chunks.push(`
+/* --- Keep only "Plugins" in sidebar top navigation ------------------------ */
+[class*="panelList"] [class*="panelEntry"]:has([class*="panelUnpin"]),
+[class*="panelList"] [class*="moreAnchor"] {
+  display: none !important;
+}
+`)
+      }
+
+      // Feature: reorder Plugin Manager "Installed" groups (Installed -> Experimental -> Built-in)
+      if (cfg.features.reorderPluginGroups) {
+        chunks.push(`
+/* --- Reorder Plugin Manager installed groups ------------------------------ */
+[class*="installedPanel"] [data-plugin-group="bundles"] {
+  order: 1 !important;
+}
+[class*="installedPanel"] [data-plugin-group="extensions"] {
+  order: 2 !important;
+}
+[class*="installedPanel"] [data-plugin-group="basic"] {
+  order: 3 !important;
+}
+`)
+      }
+
+      const l = cfg.appearance.layout
+      const widthActive = cfg.features.composerWidthSlider || cfg.appearance.enabled
+      let widthCss = ''
+      if (widthActive) {
+        if (l.contentWidth === 0) {
+          widthCss = `
+body div:has(> [data-conversation-content]) {
+  --dsh-chat-user-width: 100% !important;
+  --dsh-chat-content-width: calc(100% - 32px) !important;
+}
+`
+        } else {
+          widthCss = `
+body div:has(> [data-conversation-content]) {
+  --dsh-chat-user-width: ${l.contentWidth}px !important;
+}
+`
+        }
+      }
+
       if (!cfg.appearance.enabled) {
+        if (widthCss) chunks.push(`/* --- Reading Width --- */\n${widthCss}`)
         return chunks.join('\n')
       }
 
       const t = cfg.appearance.typography
-      const l = cfg.appearance.layout
       const c = cfg.appearance.colors
 
       const answerDelta = Math.max(2, Math.round(t.answerFontSize * (t.answerLineHeight - 1)))
@@ -950,23 +1329,6 @@ window.__ModuleLoader__.load({
       const promptLeading = (t.promptFontSize * 1.65).toFixed(1)
       const composerLeading = (t.composerFontSize * 1.65).toFixed(1)
       const sidebarItemLeading = (t.sidebarItemFontSize * 1.43).toFixed(2)
-      const sidebarHeaderLeading = (t.sidebarHeaderFontSize * 1.5).toFixed(1)
-
-      let widthCss = ''
-      if (l.contentWidthMode === 'fixed') {
-        widthCss = `
-body div:has(> [data-conversation-content]) {
-  --dsh-chat-user-width: ${l.contentWidth}px !important;
-}
-`
-      } else if (l.contentWidthMode === 'full') {
-        widthCss = `
-body div:has(> [data-conversation-content]) {
-  --dsh-chat-user-width: 100% !important;
-  --dsh-chat-content-width: calc(100% - 32px) !important;
-}
-`
-      }
 
       chunks.push(`
 /* --- Typography & Fonts --------------------------------------------------- */
@@ -980,11 +1342,8 @@ body {
   font-optical-sizing: auto;
 }
 
-/* --- Content Width & Message Flow Spacing --------------------------------- */
+/* --- Content Width -------------------------------------------------------- */
 ${widthCss}
-[data-slot="conversation.chat.flow"] {
-  --dsh-chat-flow-gap: ${l.messageGap}px;
-}
 
 /* --- Answers & Paragraph Rhythm ------------------------------------------- */
 body [data-chat-flow-kind="assistant-step"] [class*="markdown"] {
@@ -1090,8 +1449,8 @@ body [data-composer-card] {
 
 [data-sidebar-workspace-header],
 [data-sidebar-workspace-header] [class*="sectionLabel"] {
-  font-size: ${t.sidebarHeaderFontSize}px !important;
-  line-height: ${sidebarHeaderLeading}px !important;
+  font-size: 12px !important;
+  line-height: 18px !important;
   font-weight: 500 !important;
 }
 `)
@@ -1145,16 +1504,28 @@ body:not([data-ds-dark-theme]) ::selection {
     function syncReadingWidthPref(cfg) {
       const content = document.querySelector('[data-conversation-content]')
       const root = content === null ? null : content.parentElement
-      const activeFixed = cfg.appearance.enabled && cfg.appearance.layout.contentWidthMode === 'fixed'
-      if (activeFixed) {
-        const w = String(cfg.appearance.layout.contentWidth)
+      const active = cfg.features.composerWidthSlider || cfg.appearance.enabled
+      const cw = cfg.appearance.layout.contentWidth
+      if (active && cw > 0) {
+        const w = String(cw)
         try {
           localStorage.setItem(WIDTH_PREF_KEY, w)
           localStorage.setItem(WIDTH_OWNED_KEY, '1')
         } catch {}
-        if (root !== null) root.style.setProperty('--dsh-chat-user-width', `${w}px`)
+        if (root !== null) {
+          root.style.setProperty('--dsh-chat-user-width', `${w}px`)
+          root.style.removeProperty('--dsh-chat-content-width')
+        }
+      } else if (active && cw === 0) {
+        if (root !== null) {
+          root.style.setProperty('--dsh-chat-user-width', '100%')
+          root.style.setProperty('--dsh-chat-content-width', 'calc(100% - 32px)')
+        }
       } else {
-        if (root !== null) root.style.removeProperty('--dsh-chat-user-width')
+        if (root !== null) {
+          root.style.removeProperty('--dsh-chat-user-width')
+          root.style.removeProperty('--dsh-chat-content-width')
+        }
         try {
           if (localStorage.getItem(WIDTH_OWNED_KEY) === '1') {
             localStorage.removeItem(WIDTH_PREF_KEY)
@@ -1600,11 +1971,8 @@ body:not([data-ds-dark-theme]) ::selection {
       }
 
       const handleDeleteClick = async (kind, row) => {
-        const ma = configStore.get().features.messageActions
-        if (ma.confirmBeforeDelete) {
-          const confirmed = await showDeleteConfirmDialog(kind)
-          if (!confirmed || disposed) return
-        }
+        const confirmed = await showDeleteConfirmDialog(kind)
+        if (!confirmed || disposed) return
 
         const turnAttr = row.getAttribute('data-chat-turn')
         const turn = turnAttr !== null && turnAttr !== '' && Number.isFinite(Number(turnAttr)) ? Number(turnAttr) : undefined
@@ -1683,9 +2051,9 @@ body:not([data-ds-dark-theme]) ::selection {
       const reconcileNow = () => {
         rafId = 0
         if (disposed) return
-        const ma = configStore.get().features.messageActions
-        const showUserDel = Boolean(ma.enabled && ma.deleteUserMessage)
-        const showAsstDel = Boolean(ma.enabled && ma.deleteAssistantMessage)
+        const showDel = Boolean(configStore.get().features.deleteMessage)
+        const showUserDel = showDel
+        const showAsstDel = showDel
 
         const flows = document.querySelectorAll('[data-slot="conversation.chat.flow"]')
         for (const flow of flows) {
@@ -1775,7 +2143,6 @@ body:not([data-ds-dark-theme]) ::selection {
 
       const handleRestartClick = async () => {
         if (busy || disposed) return
-        const rbCfg = configStore.get().features.restartButton
         let status = null
         try {
           const stResp = await fetch('/api-chatgpt-look/restart-status')
@@ -1804,7 +2171,7 @@ body:not([data-ds-dark-theme]) ::selection {
             danger: true,
           })
           if (!confirmed || disposed) return
-        } else if (rbCfg.confirmBeforeRestart) {
+        } else {
           const confirmed = await showConfirmDialog({
             title: '重启 DeepSeek Harness？',
             desc: '将关闭当前应用并立即重新启动，用于重新加载插件、工作区或刷新客户端状态。',
@@ -1858,7 +2225,7 @@ body:not([data-ds-dark-theme]) ::selection {
 
       const reconcileNow = () => {
         if (disposed) return
-        const enabled = Boolean(configStore.get().features.restartButton.enabled)
+        const enabled = Boolean(configStore.get().features.restartButton)
         if (!enabled) {
           for (const btn of document.querySelectorAll('.dsh-cl-restart-btn')) btn.remove()
           return
@@ -1901,12 +2268,751 @@ body:not([data-ds-dark-theme]) ::selection {
       }
     }
 
+    // ── Session Handoff Dialog ──────────────────────────────────────────────
+    function showSessionHandoffDialog({ sessionId, initialData }) {
+      return new Promise((resolve) => {
+        const backdrop = document.createElement('div')
+        backdrop.className = 'dsh-cl-confirm-backdrop'
+        backdrop.setAttribute('role', 'dialog')
+        backdrop.setAttribute('aria-modal', 'true')
+
+        const dialog = document.createElement('div')
+        dialog.className = 'dsh-cl-confirm-dialog dsh-cl-handoff-dialog'
+
+        const title = document.createElement('h3')
+        title.className = 'dsh-cl-confirm-title'
+        title.textContent = '交接并开新对话'
+
+        const desc = document.createElement('p')
+        desc.className = 'dsh-cl-confirm-desc'
+        desc.style.marginBottom = '10px'
+        desc.textContent = `在当前工作区自动新建一条干净对话，并将提炼好的交接上下文作为首条消息发送：`
+
+        const metaBar = document.createElement('div')
+        metaBar.className = 'dsh-cl-handoff-meta'
+        const addChip = (text, extraClass = '') => {
+          const span = document.createElement('span')
+          span.className = extraClass ? `dsh-cl-handoff-chip ${extraClass}` : 'dsh-cl-handoff-chip'
+          span.textContent = text
+          metaBar.append(span)
+        }
+        addChip(`源对话：${initialData.sessionTitle || sessionId}`)
+        if (initialData.workspaceTitle) addChip(`工作区：${initialData.workspaceTitle}`)
+        if (initialData.turnCount > 0) addChip(`共 ${initialData.turnCount} 轮`)
+        if (initialData.hasAgentsMd) addChip('已检测 AGENTS.md', 'dsh-cl-handoff-chip-ok')
+        if (initialData.isRunning) addChip('源对话运行中', 'dsh-cl-handoff-chip-warn')
+
+        // Focus note field
+        const focusWrap = document.createElement('div')
+        focusWrap.className = 'dsh-cl-handoff-field'
+        const focusHead = document.createElement('div')
+        focusHead.className = 'dsh-cl-handoff-field-head'
+        const focusLabel = document.createElement('span')
+        focusLabel.textContent = '本次接续重点 / 待办补充（可选）'
+        const refreshBtn = document.createElement('button')
+        refreshBtn.type = 'button'
+        refreshBtn.className = 'dsh-cl-cfg-btn'
+        refreshBtn.style.height = '24px'
+        refreshBtn.textContent = '同步到交接消息'
+        focusHead.append(focusLabel, refreshBtn)
+
+        const focusInput = document.createElement('textarea')
+        focusInput.className = 'dsh-cl-handoff-input'
+        focusInput.rows = 2
+        focusInput.placeholder = '例如：继续改造插件，先核对路由准入校验并做本地自测…'
+        focusWrap.append(focusHead, focusInput)
+
+        // Prompt preview / editor
+        const promptWrap = document.createElement('div')
+        promptWrap.className = 'dsh-cl-handoff-field'
+        const promptHead = document.createElement('div')
+        promptHead.className = 'dsh-cl-handoff-field-head'
+        const promptLabel = document.createElement('span')
+        promptLabel.textContent = '新对话首条交接消息（可直接微调）'
+        promptHead.append(promptLabel)
+
+        const promptArea = document.createElement('textarea')
+        promptArea.className = 'dsh-cl-handoff-textarea'
+        promptArea.rows = 9
+        promptArea.value = initialData.handoffPrompt || ''
+        promptWrap.append(promptHead, promptArea)
+
+        let promptManuallyEdited = false
+        promptArea.addEventListener('input', () => { promptManuallyEdited = true })
+
+        const rebuildWithFocus = async () => {
+          refreshBtn.disabled = true
+          refreshBtn.textContent = '生成中…'
+          try {
+            const resp = await fetch('/api-chatgpt-look/prepare-handoff', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sessionId, focusNote: focusInput.value }),
+            })
+            const data = await resp.json().catch(() => null)
+            if (resp.ok && data && data.ok && typeof data.handoffPrompt === 'string') {
+              promptArea.value = data.handoffPrompt
+              promptManuallyEdited = false
+            }
+          } catch {}
+          refreshBtn.disabled = false
+          refreshBtn.textContent = '同步到交接消息'
+        }
+        refreshBtn.addEventListener('click', rebuildWithFocus)
+
+        // Archive old session checkbox
+        const checkLabel = document.createElement('label')
+        checkLabel.className = 'dsh-cl-move-check'
+        const archiveCheck = document.createElement('input')
+        archiveCheck.type = 'checkbox'
+        archiveCheck.checked = !initialData.isRunning
+        archiveCheck.disabled = Boolean(initialData.isRunning)
+        const checkText = document.createElement('span')
+        checkText.textContent = initialData.isRunning
+          ? '交接后自动归档旧对话（检测到旧对话仍在运行，暂跳过自动归档）'
+          : '交接成功后自动归档旧对话（可在左侧栏已归档列表中随时查看）'
+        checkLabel.append(archiveCheck, checkText)
+
+        const actions = document.createElement('div')
+        actions.className = 'dsh-cl-confirm-actions'
+
+        const cancelBtn = document.createElement('button')
+        cancelBtn.type = 'button'
+        cancelBtn.className = 'dsh-cl-confirm-btn'
+        cancelBtn.textContent = '取消'
+
+        const confirmBtn = document.createElement('button')
+        confirmBtn.type = 'button'
+        confirmBtn.className = 'dsh-cl-confirm-btn dsh-cl-confirm-btn-primary'
+        confirmBtn.textContent = '立即交接并开新对话'
+
+        let settled = false
+        const close = (result) => {
+          if (settled) return
+          settled = true
+          window.removeEventListener('keydown', onKeyDown, true)
+          backdrop.remove()
+          resolve(result)
+        }
+        const onKeyDown = (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            close(null)
+          }
+        }
+
+        cancelBtn.addEventListener('click', () => close(null))
+        confirmBtn.addEventListener('click', async () => {
+          let finalPrompt = promptArea.value.trim()
+          const extraFocus = focusInput.value.trim()
+          if (extraFocus && !promptManuallyEdited && !finalPrompt.includes(extraFocus)) {
+            await rebuildWithFocus()
+            finalPrompt = promptArea.value.trim()
+          }
+          if (!finalPrompt) {
+            showNoticeToast('交接消息不能为空', { error: true })
+            return
+          }
+          close({
+            handoffPrompt: finalPrompt,
+            archiveOld: Boolean(archiveCheck.checked && !initialData.isRunning),
+          })
+        })
+        backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(null) })
+        window.addEventListener('keydown', onKeyDown, true)
+
+        actions.append(cancelBtn, confirmBtn)
+        dialog.append(title, desc, metaBar, focusWrap, promptWrap, checkLabel, actions)
+        backdrop.append(dialog)
+        document.body.append(backdrop)
+        focusInput.focus()
+      })
+    }
+
+    // ── Composer Bottom Dock Reading-Width Slider (conversation.composer.dock) ─
+    const WIDTH_SLIDER_MIN = 720
+    const WIDTH_SLIDER_MAX_FIXED = 2400
+    const WIDTH_SLIDER_FULL_SENTINEL = 2420
+    const WIDTH_SLIDER_DEFAULT = 1400
+
+    function createComposerWidthSliderComponent(configStore) {
+      if (!React) return null
+      const h = React.createElement
+      const { useState, useEffect } = React
+
+      return function ComposerWidthSlider() {
+        const [cfg, setCfg] = useState(() => configStore.getSnapshot())
+        useEffect(() => configStore.subscribe((next) => setCfg(next)), [])
+
+        if (!cfg.features.composerWidthSlider) return null
+
+        const cw = cfg.appearance.layout.contentWidth
+        const sliderVal = cw === 0 ? WIDTH_SLIDER_FULL_SENTINEL : cw
+        const displayLabel = cw === 0 ? '铺满' : `${cw}px`
+
+        const applyWidthLive = (rawNum, immediate = false) => {
+          const nextWidth = rawNum >= WIDTH_SLIDER_FULL_SENTINEL
+            ? 0
+            : clampNum(rawNum, WIDTH_SLIDER_MIN, WIDTH_SLIDER_MAX_FIXED, WIDTH_SLIDER_DEFAULT)
+          const content = document.querySelector('[data-conversation-content]')
+          const root = content === null ? null : content.parentElement
+          if (root !== null) {
+            if (nextWidth === 0) {
+              root.style.setProperty('--dsh-chat-user-width', '100%')
+              root.style.setProperty('--dsh-chat-content-width', 'calc(100% - 32px)')
+            } else {
+              root.style.setProperty('--dsh-chat-user-width', `${nextWidth}px`)
+              root.style.removeProperty('--dsh-chat-content-width')
+            }
+          }
+          configStore.update((prev) => ({
+            ...prev,
+            appearance: {
+              ...prev.appearance,
+              layout: { ...prev.appearance.layout, contentWidth: nextWidth },
+            },
+          }), { immediate })
+        }
+
+        const handleReset = () => {
+          applyWidthLive(WIDTH_SLIDER_DEFAULT, true)
+          showNoticeToast(`阅读宽度已恢复默认 (${WIDTH_SLIDER_DEFAULT}px)`, { durationMs: 1800 })
+        }
+
+        return h('div', {
+          className: 'dsh-cl-width-dock',
+          title: '拖动调节对话阅读宽度（最右端铺满窗口，双击恢复 1400px）',
+          onDoubleClick: handleReset,
+        },
+          h('span', {
+            className: 'dsh-cl-width-dock-icon',
+            'aria-hidden': 'true',
+          },
+            h('svg', {
+              width: 13,
+              height: 13,
+              viewBox: '0 0 16 16',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: 1.5,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+            },
+              h('path', { d: 'M2 8h12' }),
+              h('path', { d: 'M5 5L2 8l3 3' }),
+              h('path', { d: 'M11 5l3 3-3 3' }),
+            ),
+          ),
+          h('input', {
+            type: 'range',
+            className: 'dsh-cl-width-dock-range',
+            'aria-label': '对话阅读宽度',
+            min: WIDTH_SLIDER_MIN,
+            max: WIDTH_SLIDER_FULL_SENTINEL,
+            step: 20,
+            value: sliderVal,
+            onChange: (e) => applyWidthLive(Number(e.target.value), false),
+            onMouseUp: (e) => applyWidthLive(Number(e.currentTarget.value), true),
+            onTouchEnd: (e) => applyWidthLive(Number(e.currentTarget.value), true),
+          }),
+          h('span', {
+            className: 'dsh-cl-width-dock-val',
+            onDoubleClick: (e) => { e.stopPropagation(); handleReset() },
+          }, displayLabel),
+        )
+      }
+    }
+
+    // ── Top-level Floating Live Appearance Drawer (mounted on document.body) ─
+    function createAppearanceDrawerController(configStore, onSwitchToChat) {
+      const DEFAULTS = createDefaultConfig()
+      let rootEl = null
+      let unsubConfig = null
+      let keyListener = null
+      let collapsed = false
+      let syncFns = []
+
+      const patchAppearance = (patch, immediate = false) => {
+        configStore.update((prev) => ({
+          ...prev,
+          appearance: { ...prev.appearance, ...patch },
+        }), { immediate })
+      }
+      const patchTypography = (patch) => {
+        configStore.update((prev) => ({
+          ...prev,
+          appearance: {
+            ...prev.appearance,
+            typography: { ...prev.appearance.typography, ...patch },
+          },
+        }))
+      }
+      const patchLayout = (patch) => {
+        configStore.update((prev) => ({
+          ...prev,
+          appearance: {
+            ...prev.appearance,
+            layout: { ...prev.appearance.layout, ...patch },
+          },
+        }))
+      }
+      const patchColors = (patch) => {
+        configStore.update((prev) => ({
+          ...prev,
+          appearance: {
+            ...prev.appearance,
+            colors: { ...prev.appearance.colors, ...patch },
+          },
+        }))
+      }
+      const applyPreset = (presetKey) => {
+        const preset = APPEARANCE_PRESETS[presetKey]
+        if (!preset) return
+        configStore.update((prev) => ({
+          ...prev,
+          appearance: {
+            ...preset.appearance,
+            layout: {
+              ...preset.appearance.layout,
+              contentWidth: prev.appearance.layout.contentWidth,
+            },
+          },
+        }), { immediate: true })
+        showNoticeToast(`已切换外观预设：${preset.label}`, { durationMs: 2000 })
+      }
+
+      const makeSwitch = (ariaLabel, getVal, onToggle) => {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.setAttribute('role', 'switch')
+        btn.setAttribute('aria-label', ariaLabel)
+        btn.className = 'dsh-cl-cfg-switch'
+        const thumb = document.createElement('span')
+        thumb.className = 'dsh-cl-cfg-switch-thumb'
+        btn.append(thumb)
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          onToggle(!getVal(configStore.get()))
+        })
+        syncFns.push((cfg) => {
+          btn.setAttribute('aria-checked', getVal(cfg) ? 'true' : 'false')
+        })
+        return btn
+      }
+
+      const makeSection = (title, { defaultOpen = true, rightEl = null, getDisabled = null } = {}) => {
+        const sec = document.createElement('div')
+        sec.className = 'dsh-cl-drawer-sec'
+
+        const head = document.createElement('div')
+        head.className = 'dsh-cl-drawer-sec-head'
+        const titleSpan = document.createElement('span')
+        titleSpan.textContent = title
+        const rightWrap = document.createElement('div')
+        rightWrap.className = 'dsh-cl-cfg-ctrl'
+        const chev = document.createElement('span')
+        chev.className = 'dsh-cl-cfg-chevron'
+        chev.textContent = defaultOpen ? '▼' : '▶'
+        if (rightEl) rightWrap.append(rightEl)
+        rightWrap.append(chev)
+        head.append(titleSpan, rightWrap)
+
+        const body = document.createElement('div')
+        body.className = 'dsh-cl-drawer-sec-body'
+        let isOpen = defaultOpen
+        body.style.display = isOpen ? 'flex' : 'none'
+
+        head.addEventListener('click', () => {
+          isOpen = !isOpen
+          body.style.display = isOpen ? 'flex' : 'none'
+          chev.textContent = isOpen ? '▼' : '▶'
+        })
+
+        if (getDisabled) {
+          syncFns.push((cfg) => {
+            body.classList.toggle('dsh-cl-cfg-row-disabled', Boolean(getDisabled(cfg)))
+          })
+        }
+
+        sec.append(head, body)
+        return { sec, body }
+      }
+
+      const addRangeRow = (parent, { label, min, max, step = 1, unit = '', defaultValue, getVal, onSet }) => {
+        const row = document.createElement('div')
+        row.className = 'dsh-cl-drawer-row'
+        const lbl = document.createElement('span')
+        lbl.className = 'dsh-cl-drawer-row-label'
+        lbl.textContent = label
+
+        const ctrl = document.createElement('div')
+        ctrl.className = 'dsh-cl-cfg-ctrl'
+        ctrl.style.gap = '5px'
+
+        const input = document.createElement('input')
+        input.type = 'range'
+        input.className = 'dsh-cl-drawer-range'
+        input.min = String(min)
+        input.max = String(max)
+        input.step = String(step)
+
+        const valEl = document.createElement('span')
+        valEl.className = 'dsh-cl-drawer-val'
+
+        const resetBtn = document.createElement('button')
+        resetBtn.type = 'button'
+        resetBtn.className = 'dsh-cl-cfg-reset-mini'
+        resetBtn.title = `恢复默认 (${defaultValue}${unit})`
+        resetBtn.textContent = '↺'
+
+        input.addEventListener('input', () => {
+          const n = Number(input.value)
+          valEl.textContent = `${n}${unit}`
+          onSet(n)
+        })
+        resetBtn.addEventListener('click', () => onSet(defaultValue))
+
+        syncFns.push((cfg) => {
+          const v = getVal(cfg)
+          if (document.activeElement !== input) input.value = String(v)
+          valEl.textContent = `${v}${unit}`
+          resetBtn.disabled = v === defaultValue
+        })
+
+        ctrl.append(input, valEl, resetBtn)
+        row.append(lbl, ctrl)
+        parent.append(row)
+      }
+
+      const addSegRow = (parent, { label, options, getVal, onSet }) => {
+        const row = document.createElement('div')
+        row.className = 'dsh-cl-drawer-row'
+        const lbl = document.createElement('span')
+        lbl.className = 'dsh-cl-drawer-row-label'
+        lbl.textContent = label
+
+        const seg = document.createElement('div')
+        seg.className = 'dsh-cl-cfg-seg'
+        const btns = options.map(([val, text]) => {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'dsh-cl-cfg-seg-btn'
+          b.textContent = text
+          b.addEventListener('click', () => onSet(val))
+          seg.append(b)
+          return { val, b }
+        })
+        syncFns.push((cfg) => {
+          const cur = getVal(cfg)
+          for (const item of btns) {
+            item.b.classList.toggle('dsh-cl-cfg-seg-btn-active', item.val === cur)
+          }
+        })
+        row.append(lbl, seg)
+        parent.append(row)
+      }
+
+      const addColorRow = (parent, { label, defaultValue, getVal, onSet }) => {
+        const row = document.createElement('div')
+        row.className = 'dsh-cl-drawer-row'
+        const lbl = document.createElement('span')
+        lbl.className = 'dsh-cl-drawer-row-label'
+        lbl.textContent = label
+
+        const ctrl = document.createElement('div')
+        ctrl.className = 'dsh-cl-cfg-ctrl'
+        ctrl.style.gap = '5px'
+
+        const swatch = document.createElement('input')
+        swatch.type = 'color'
+        swatch.className = 'dsh-cl-cfg-color-swatch'
+
+        const hexInput = document.createElement('input')
+        hexInput.type = 'text'
+        hexInput.className = 'dsh-cl-cfg-hex'
+        hexInput.maxLength = 7
+        hexInput.spellcheck = false
+
+        const resetBtn = document.createElement('button')
+        resetBtn.type = 'button'
+        resetBtn.className = 'dsh-cl-cfg-reset-mini'
+        resetBtn.title = `恢复默认 (${defaultValue})`
+        resetBtn.textContent = '↺'
+
+        swatch.addEventListener('input', () => {
+          const v = swatch.value.toLowerCase()
+          hexInput.value = v
+          onSet(v)
+        })
+        hexInput.addEventListener('input', () => {
+          const next = hexInput.value.trim()
+          if (HEX_COLOR_RE.test(next)) {
+            const lower = next.toLowerCase()
+            swatch.value = lower
+            onSet(lower)
+          }
+        })
+        hexInput.addEventListener('blur', () => {
+          if (!HEX_COLOR_RE.test(hexInput.value.trim())) {
+            hexInput.value = getVal(configStore.get())
+          }
+        })
+        resetBtn.addEventListener('click', () => onSet(defaultValue))
+
+        syncFns.push((cfg) => {
+          const v = getVal(cfg)
+          if (document.activeElement !== swatch) swatch.value = v
+          if (document.activeElement !== hexInput) hexInput.value = v
+          resetBtn.disabled = v.toLowerCase() === defaultValue.toLowerCase()
+        })
+
+        ctrl.append(swatch, hexInput, resetBtn)
+        row.append(lbl, ctrl)
+        parent.append(row)
+      }
+
+      const syncAll = (cfg) => {
+        for (const fn of syncFns) {
+          try { fn(cfg) } catch {}
+        }
+      }
+
+      const close = () => {
+        if (unsubConfig) { unsubConfig(); unsubConfig = null }
+        if (keyListener) { window.removeEventListener('keydown', keyListener, true); keyListener = null }
+        if (rootEl) { rootEl.remove(); rootEl = null }
+        syncFns = []
+        collapsed = false
+      }
+
+      const open = () => {
+        if (typeof onSwitchToChat === 'function') {
+          try { onSwitchToChat() } catch {}
+        }
+        if (rootEl) {
+          collapsed = false
+          rootEl.classList.remove('dsh-cl-drawer-collapsed')
+          const bar = rootEl.querySelector('.dsh-cl-drawer-bar')
+          const body = rootEl.querySelector('.dsh-cl-drawer-body')
+          if (bar) bar.style.display = 'flex'
+          if (body) body.style.display = 'flex'
+          return
+        }
+
+        syncFns = []
+        collapsed = false
+        const drawer = document.createElement('aside')
+        drawer.className = 'dsh-cl-drawer'
+        drawer.setAttribute('aria-label', '外观实时调参抽屉')
+
+        // Header (draggable)
+        const head = document.createElement('div')
+        head.className = 'dsh-cl-drawer-head'
+        const titleWrap = document.createElement('div')
+        titleWrap.className = 'dsh-cl-drawer-title-wrap'
+        const h4 = document.createElement('h4')
+        h4.className = 'dsh-cl-drawer-title'
+        h4.textContent = '外观实时调参'
+        const badge = document.createElement('span')
+        badge.className = 'dsh-cl-drawer-badge'
+        badge.textContent = '实时生效'
+        titleWrap.append(h4, badge)
+
+        const headBtns = document.createElement('div')
+        headBtns.className = 'dsh-cl-drawer-head-btns'
+        const toggleBtn = document.createElement('button')
+        toggleBtn.type = 'button'
+        toggleBtn.className = 'dsh-cl-drawer-icon-btn'
+        toggleBtn.title = '收起 / 展开'
+        toggleBtn.textContent = '—'
+
+        const closeBtn = document.createElement('button')
+        closeBtn.type = 'button'
+        closeBtn.className = 'dsh-cl-drawer-icon-btn'
+        closeBtn.title = '关闭 (Esc)'
+        closeBtn.textContent = '✕'
+
+        headBtns.append(toggleBtn, closeBtn)
+        head.append(titleWrap, headBtns)
+
+        // Dragging support on header
+        let dragState = null
+        head.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || e.target.closest('button')) return
+          const rect = drawer.getBoundingClientRect()
+          dragState = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origLeft: rect.left,
+            origTop: rect.top,
+          }
+          drawer.style.right = 'auto'
+          drawer.style.left = `${rect.left}px`
+          drawer.style.top = `${rect.top}px`
+          const onMove = (me) => {
+            if (!dragState) return
+            const dx = me.clientX - dragState.startX
+            const dy = me.clientY - dragState.startY
+            const maxLeft = Math.max(8, window.innerWidth - drawer.offsetWidth - 8)
+            const maxTop = Math.max(8, window.innerHeight - 48)
+            const nextLeft = Math.min(maxLeft, Math.max(8, dragState.origLeft + dx))
+            const nextTop = Math.min(maxTop, Math.max(8, dragState.origTop + dy))
+            drawer.style.left = `${nextLeft}px`
+            drawer.style.top = `${nextTop}px`
+          }
+          const onUp = () => {
+            dragState = null
+            window.removeEventListener('mousemove', onMove)
+            window.removeEventListener('mouseup', onUp)
+          }
+          window.addEventListener('mousemove', onMove)
+          window.addEventListener('mouseup', onUp)
+        })
+
+        // Top quick bar: master switch + presets + reset appearance
+        const bar = document.createElement('div')
+        bar.className = 'dsh-cl-drawer-bar'
+
+        const masterWrap = document.createElement('div')
+        masterWrap.className = 'dsh-cl-cfg-ctrl'
+        const masterLabel = document.createElement('span')
+        masterLabel.style.fontSize = '12px'
+        masterLabel.style.fontWeight = '500'
+        masterLabel.textContent = '自定义外观'
+        const masterSw = makeSwitch('启用自定义外观', (c) => c.appearance.enabled, (v) => patchAppearance({ enabled: v }, true))
+        masterWrap.append(masterLabel, masterSw)
+
+        const presetWrap = document.createElement('div')
+        presetWrap.className = 'dsh-cl-cfg-toolbar-group'
+        presetWrap.style.gap = '4px'
+        for (const [key, shortName] of [['chatgpt-warm', '暖灰'], ['eye-green', '护眼绿'], ['dsh-native', '原生']]) {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'dsh-cl-cfg-btn'
+          b.style.height = '24px'
+          b.style.padding = '0 8px'
+          b.textContent = shortName
+          b.addEventListener('click', () => applyPreset(key))
+          presetWrap.append(b)
+        }
+        const resetApBtn = document.createElement('button')
+        resetApBtn.type = 'button'
+        resetApBtn.className = 'dsh-cl-cfg-btn'
+        resetApBtn.style.height = '24px'
+        resetApBtn.style.padding = '0 8px'
+        resetApBtn.title = '恢复默认外观参数'
+        resetApBtn.textContent = '重置'
+        resetApBtn.addEventListener('click', () => {
+          configStore.update((prev) => ({
+            ...prev,
+            appearance: {
+              ...createDefaultConfig().appearance,
+              layout: {
+                ...createDefaultConfig().appearance.layout,
+                contentWidth: prev.appearance.layout.contentWidth,
+              },
+            },
+          }), { immediate: true })
+          showNoticeToast('外观参数已恢复默认', { durationMs: 2000 })
+        })
+        presetWrap.append(resetApBtn)
+        bar.append(masterWrap, presetWrap)
+
+        // Scroll body containing the 3 fine-tuning modules
+        const body = document.createElement('div')
+        body.className = 'dsh-cl-drawer-body'
+
+        const dLa = DEFAULTS.appearance.layout
+        const dTy = DEFAULTS.appearance.typography
+        const dCo = DEFAULTS.appearance.colors
+
+        // Module 1: Spacing & Layout (reading width moved to composer bottom dock)
+        const secSpacing = makeSection('段落与排版间距', {
+          defaultOpen: true,
+          getDisabled: (c) => !c.appearance.enabled,
+        })
+        addRangeRow(secSpacing.body, { label: '段落上间距', min: 2, max: 44, unit: 'px', defaultValue: dLa.paragraphTop, getVal: (c) => c.appearance.layout.paragraphTop, onSet: (v) => patchLayout({ paragraphTop: v }) })
+        addRangeRow(secSpacing.body, { label: '段落下间距', min: 0, max: 28, unit: 'px', defaultValue: dLa.paragraphBottom, getVal: (c) => c.appearance.layout.paragraphBottom, onSet: (v) => patchLayout({ paragraphBottom: v }) })
+        addRangeRow(secSpacing.body, { label: '标题上间距', min: 6, max: 48, unit: 'px', defaultValue: dLa.headingTop, getVal: (c) => c.appearance.layout.headingTop, onSet: (v) => patchLayout({ headingTop: v }) })
+        addRangeRow(secSpacing.body, { label: '标题下间距', min: 0, max: 28, unit: 'px', defaultValue: dLa.headingBottom, getVal: (c) => c.appearance.layout.headingBottom, onSet: (v) => patchLayout({ headingBottom: v }) })
+        addRangeRow(secSpacing.body, { label: '列表缩进距离', min: 14, max: 52, unit: 'px', defaultValue: dLa.listIndent, getVal: (c) => c.appearance.layout.listIndent, onSet: (v) => patchLayout({ listIndent: v }) })
+
+        // Module 2: Typography & Bubbles
+        const secTypo = makeSection('文字大小与气泡外观', {
+          defaultOpen: true,
+          getDisabled: (c) => !c.appearance.enabled,
+        })
+        addRangeRow(secTypo.body, { label: '回答正文字号', min: 13, max: 28, unit: 'px', defaultValue: dTy.answerFontSize, getVal: (c) => c.appearance.typography.answerFontSize, onSet: (v) => patchTypography({ answerFontSize: v }) })
+        addRangeRow(secTypo.body, { label: '回答行高倍数', min: 1.25, max: 2.2, step: 0.05, unit: '×', defaultValue: dTy.answerLineHeight, getVal: (c) => c.appearance.typography.answerLineHeight, onSet: (v) => patchTypography({ answerLineHeight: v }) })
+        addSegRow(secTypo.body, {
+          label: '正文字重',
+          options: [[400, '400'], [430, '430'], [500, '500']],
+          getVal: (c) => c.appearance.typography.answerFontWeight,
+          onSet: (v) => patchTypography({ answerFontWeight: v }),
+        })
+        addRangeRow(secTypo.body, { label: '提问气泡字号', min: 12, max: 26, unit: 'px', defaultValue: dTy.promptFontSize, getVal: (c) => c.appearance.typography.promptFontSize, onSet: (v) => patchTypography({ promptFontSize: v }) })
+        addRangeRow(secTypo.body, { label: '提问气泡宽度', min: 45, max: 95, unit: '%', defaultValue: dTy.promptMaxWidth, getVal: (c) => c.appearance.typography.promptMaxWidth, onSet: (v) => patchTypography({ promptMaxWidth: v }) })
+        addRangeRow(secTypo.body, { label: '提问气泡圆角', min: 6, max: 32, unit: 'px', defaultValue: dTy.promptRadius, getVal: (c) => c.appearance.typography.promptRadius, onSet: (v) => patchTypography({ promptRadius: v }) })
+        addRangeRow(secTypo.body, { label: '输入框字号', min: 12, max: 24, unit: 'px', defaultValue: dTy.composerFontSize, getVal: (c) => c.appearance.typography.composerFontSize, onSet: (v) => patchTypography({ composerFontSize: v }) })
+        addRangeRow(secTypo.body, { label: '输入框圆角', min: 8, max: 32, unit: 'px', defaultValue: dTy.composerRadius, getVal: (c) => c.appearance.typography.composerRadius, onSet: (v) => patchTypography({ composerRadius: v }) })
+        addRangeRow(secTypo.body, { label: '侧栏会话字号', min: 11, max: 18, unit: 'px', defaultValue: dTy.sidebarItemFontSize, getVal: (c) => c.appearance.typography.sidebarItemFontSize, onSet: (v) => patchTypography({ sidebarItemFontSize: v }) })
+
+        // Module 3: Light-mode Colors
+        const colorSw = makeSwitch('启用浅色配色自定义', (c) => c.appearance.colors.enabled, (v) => patchColors({ enabled: v }))
+        const secColors = makeSection('浅色模式各模块配色', {
+          defaultOpen: true,
+          rightEl: colorSw,
+          getDisabled: (c) => !c.appearance.enabled || !c.appearance.colors.enabled,
+        })
+        addColorRow(secColors.body, { label: '主对话区背景', defaultValue: dCo.bgBase, getVal: (c) => c.appearance.colors.bgBase, onSet: (v) => patchColors({ bgBase: v }) })
+        addColorRow(secColors.body, { label: '左侧边栏背景', defaultValue: dCo.bgSidebar, getVal: (c) => c.appearance.colors.bgSidebar, onSet: (v) => patchColors({ bgSidebar: v }) })
+        addColorRow(secColors.body, { label: '提问气泡背景', defaultValue: dCo.bgBubble, getVal: (c) => c.appearance.colors.bgBubble, onSet: (v) => patchColors({ bgBubble: v }) })
+        addColorRow(secColors.body, { label: '底部输入框背景', defaultValue: dCo.bgComposer, getVal: (c) => c.appearance.colors.bgComposer, onSet: (v) => patchColors({ bgComposer: v }) })
+        addColorRow(secColors.body, { label: '次级卡片 / 工具区', defaultValue: dCo.bgLayer1, getVal: (c) => c.appearance.colors.bgLayer1, onSet: (v) => patchColors({ bgLayer1: v }) })
+        addColorRow(secColors.body, { label: '弹窗与右键菜单', defaultValue: dCo.bgOverlay, getVal: (c) => c.appearance.colors.bgOverlay, onSet: (v) => patchColors({ bgOverlay: v }) })
+        addColorRow(secColors.body, { label: '代码块底色', defaultValue: dCo.bgCode, getVal: (c) => c.appearance.colors.bgCode, onSet: (v) => patchColors({ bgCode: v }) })
+        addColorRow(secColors.body, { label: '主文字颜色', defaultValue: dCo.textPrimary, getVal: (c) => c.appearance.colors.textPrimary, onSet: (v) => patchColors({ textPrimary: v }) })
+        addColorRow(secColors.body, { label: '强调色与高亮', defaultValue: dCo.accent, getVal: (c) => c.appearance.colors.accent, onSet: (v) => patchColors({ accent: v }) })
+
+        body.append(secSpacing.sec, secTypo.sec, secColors.sec)
+        drawer.append(head, bar, body)
+
+        toggleBtn.addEventListener('click', () => {
+          collapsed = !collapsed
+          drawer.classList.toggle('dsh-cl-drawer-collapsed', collapsed)
+          bar.style.display = collapsed ? 'none' : 'flex'
+          body.style.display = collapsed ? 'none' : 'flex'
+          toggleBtn.textContent = collapsed ? '+' : '—'
+        })
+        closeBtn.addEventListener('click', close)
+
+        keyListener = (e) => {
+          if (e.key === 'Escape' && rootEl && !document.querySelector('.dsh-cl-confirm-backdrop')) {
+            close()
+          }
+        }
+        window.addEventListener('keydown', keyListener, true)
+
+        document.body.append(drawer)
+        rootEl = drawer
+        syncAll(configStore.getSnapshot())
+        unsubConfig = configStore.subscribe(syncAll)
+      }
+
+      return {
+        open,
+        close,
+        isOpen: () => Boolean(rootEl),
+        dispose: close,
+      }
+    }
+
     // ── Plugin Settings Page UI (mounted ONLY in plugins.bundle.config) ─────
-    function createSettingsPanelComponent(configStore) {
+    function createSettingsPanelComponent(configStore, drawerController) {
       if (!React) return null
       const h = React.createElement
       const { useState, useEffect, useRef } = React
-      const DEFAULTS = createDefaultConfig()
 
       function Switch({ checked, onChange, label }) {
         return h('button', {
@@ -1919,13 +3025,8 @@ body:not([data-ds-dark-theme]) ::selection {
         }, h('span', { className: 'dsh-cl-cfg-switch-thumb' }))
       }
 
-      function ToggleRow({ label, hint, checked, onChange, indent = false, disabled = false }) {
-        const cls = [
-          'dsh-cl-cfg-row',
-          indent ? 'dsh-cl-cfg-row-indent' : '',
-          disabled ? 'dsh-cl-cfg-row-disabled' : '',
-        ].filter(Boolean).join(' ')
-        return h('div', { className: cls },
+      function ToggleRow({ label, hint, checked, onChange }) {
+        return h('div', { className: 'dsh-cl-cfg-row' },
           h('div', { className: 'dsh-cl-cfg-label-col' },
             h('span', { className: 'dsh-cl-cfg-label' }, label),
             hint ? h('span', { className: 'dsh-cl-cfg-hint' }, hint) : null,
@@ -1933,102 +3034,6 @@ body:not([data-ds-dark-theme]) ::selection {
           h('div', { className: 'dsh-cl-cfg-ctrl' },
             h(Switch, { checked, onChange, label }),
           ),
-        )
-      }
-
-      function RangeRow({ label, hint, value, defaultValue, min, max, step = 1, unit = '', onChange, disabled = false }) {
-        const isDefault = value === defaultValue
-        const cls = ['dsh-cl-cfg-row', disabled ? 'dsh-cl-cfg-row-disabled' : ''].filter(Boolean).join(' ')
-        return h('div', { className: cls },
-          h('div', { className: 'dsh-cl-cfg-label-col' },
-            h('span', { className: 'dsh-cl-cfg-label' }, label),
-            hint ? h('span', { className: 'dsh-cl-cfg-hint' }, hint) : null,
-          ),
-          h('div', { className: 'dsh-cl-cfg-ctrl' },
-            h('input', {
-              type: 'range',
-              className: 'dsh-cl-cfg-range',
-              min,
-              max,
-              step,
-              value,
-              onChange: (e) => onChange(Number(e.target.value)),
-            }),
-            h('span', { className: 'dsh-cl-cfg-val' }, `${value}${unit}`),
-            h('button', {
-              type: 'button',
-              className: 'dsh-cl-cfg-reset-mini',
-              title: `恢复默认 (${defaultValue}${unit})`,
-              disabled: isDefault,
-              onClick: () => onChange(defaultValue),
-            }, '↺'),
-          ),
-        )
-      }
-
-      function ColorCell({ label, value, defaultValue, onChange }) {
-        const [draft, setDraft] = useState(value)
-        useEffect(() => { setDraft(value) }, [value])
-        const isDefault = value.toLowerCase() === defaultValue.toLowerCase()
-
-        return h('div', { className: 'dsh-cl-cfg-color-cell' },
-          h('span', { className: 'dsh-cl-cfg-label' }, label),
-          h('div', { className: 'dsh-cl-cfg-ctrl' },
-            h('input', {
-              type: 'color',
-              className: 'dsh-cl-cfg-color-swatch',
-              value,
-              onChange: (e) => onChange(e.target.value.toLowerCase()),
-            }),
-            h('input', {
-              type: 'text',
-              className: 'dsh-cl-cfg-hex',
-              value: draft,
-              maxLength: 7,
-              spellCheck: false,
-              onChange: (e) => {
-                const next = e.target.value
-                setDraft(next)
-                if (HEX_COLOR_RE.test(next.trim())) onChange(next.trim().toLowerCase())
-              },
-              onBlur: () => {
-                if (!HEX_COLOR_RE.test(draft.trim())) setDraft(value)
-              },
-            }),
-            h('button', {
-              type: 'button',
-              className: 'dsh-cl-cfg-reset-mini',
-              title: `恢复默认 (${defaultValue})`,
-              disabled: isDefault,
-              onClick: () => onChange(defaultValue),
-            }, '↺'),
-          ),
-        )
-      }
-
-      function CollapsibleCard({ title, subtitle, defaultOpen = true, rightSlot = null, children }) {
-        const [open, setOpen] = useState(defaultOpen)
-        return h('div', { className: 'dsh-cl-cfg-card' },
-          h('div', {
-            className: 'dsh-cl-cfg-card-head dsh-cl-cfg-card-head-clickable',
-            onClick: () => setOpen((v) => !v),
-          },
-            h('div', null,
-              h('h4', { className: 'dsh-cl-cfg-card-title' }, title),
-              subtitle ? h('p', { className: 'dsh-cl-cfg-card-sub' }, subtitle) : null,
-            ),
-            h('div', {
-              className: 'dsh-cl-cfg-ctrl',
-              onClick: (e) => e.stopPropagation(),
-            },
-              rightSlot,
-              h('span', {
-                className: 'dsh-cl-cfg-chevron',
-                onClick: () => setOpen((v) => !v),
-              }, open ? '▼' : '▶'),
-            ),
-          ),
-          open ? h('div', { className: 'dsh-cl-cfg-card-body' }, children) : null,
         )
       }
 
@@ -2050,61 +3055,11 @@ body:not([data-ds-dark-theme]) ::selection {
           }), { immediate })
         }
 
-        const patchMsgActions = (patch, immediate = true) => {
-          configStore.update((prev) => ({
-            ...prev,
-            features: {
-              ...prev.features,
-              messageActions: { ...prev.features.messageActions, ...patch },
-            },
-          }), { immediate })
-        }
-
-        const patchRestartBtn = (patch, immediate = true) => {
-          configStore.update((prev) => ({
-            ...prev,
-            features: {
-              ...prev.features,
-              restartButton: { ...prev.features.restartButton, ...patch },
-            },
-          }), { immediate })
-        }
-
-        const patchAppearance = (patch, immediate = false) => {
+        const patchAppearance = (patch, immediate = true) => {
           configStore.update((prev) => ({
             ...prev,
             appearance: { ...prev.appearance, ...patch },
           }), { immediate })
-        }
-
-        const patchTypography = (patch) => {
-          configStore.update((prev) => ({
-            ...prev,
-            appearance: {
-              ...prev.appearance,
-              typography: { ...prev.appearance.typography, ...patch },
-            },
-          }))
-        }
-
-        const patchLayout = (patch) => {
-          configStore.update((prev) => ({
-            ...prev,
-            appearance: {
-              ...prev.appearance,
-              layout: { ...prev.appearance.layout, ...patch },
-            },
-          }))
-        }
-
-        const patchColors = (patch) => {
-          configStore.update((prev) => ({
-            ...prev,
-            appearance: {
-              ...prev.appearance,
-              colors: { ...prev.appearance.colors, ...patch },
-            },
-          }))
         }
 
         const applyPreset = (presetKey) => {
@@ -2112,7 +3067,13 @@ body:not([data-ds-dark-theme]) ::selection {
           if (!preset) return
           configStore.update((prev) => ({
             ...prev,
-            appearance: preset.appearance,
+            appearance: {
+              ...preset.appearance,
+              layout: {
+                ...preset.appearance.layout,
+                contentWidth: prev.appearance.layout.contentWidth,
+              },
+            },
           }), { immediate: true })
           showNoticeToast(`已切换外观预设：${preset.label}`)
         }
@@ -2142,8 +3103,8 @@ body:not([data-ds-dark-theme]) ::selection {
               const parsed = JSON.parse(String(reader.result || '{}'))
               configStore.update(parsed, { immediate: true })
               showNoticeToast('配置已导入并实时生效')
-            } catch (err) {
-              showNoticeToast(`导入失败：JSON 格式无效`, { error: true })
+            } catch {
+              showNoticeToast('导入失败：JSON 格式无效', { error: true })
             }
           }
           reader.readAsText(file, 'utf-8')
@@ -2162,15 +3123,8 @@ body:not([data-ds-dark-theme]) ::selection {
           })
         }
 
-        const ma = cfg.features.messageActions
-        const rb = cfg.features.restartButton
+        const f = cfg.features
         const ap = cfg.appearance
-        const ty = ap.typography
-        const la = ap.layout
-        const co = ap.colors
-        const dTy = DEFAULTS.appearance.typography
-        const dLa = DEFAULTS.appearance.layout
-        const dCo = DEFAULTS.appearance.colors
 
         const statusLabel = saveInfo.status === 'saving'
           ? '正在保存…'
@@ -2179,7 +3133,6 @@ body:not([data-ds-dark-theme]) ::selection {
             : '所有更改实时生效并自动持久化（升级 DSH 不丢失）'
 
         return h('div', { className: 'dsh-cl-cfg' },
-          // Hidden import file input
           h('input', {
             ref: fileInputRef,
             type: 'file',
@@ -2188,373 +3141,146 @@ body:not([data-ds-dark-theme]) ::selection {
             onChange: handleImportFile,
           }),
 
-          // Top toolbar: presets & config import/export
-          h('div', { className: 'dsh-cl-cfg-toolbar' },
-            h('div', { className: 'dsh-cl-cfg-toolbar-group' },
-              Object.entries(APPEARANCE_PRESETS).map(([key, preset]) =>
-                h('button', {
-                  key,
-                  type: 'button',
-                  className: 'dsh-cl-cfg-btn',
-                  onClick: () => applyPreset(key),
-                }, preset.label),
-              ),
-            ),
-            h('div', { className: 'dsh-cl-cfg-toolbar-group' },
-              h('button', { type: 'button', className: 'dsh-cl-cfg-btn', onClick: handleExport }, '导出 JSON'),
-              h('button', { type: 'button', className: 'dsh-cl-cfg-btn', onClick: () => fileInputRef.current?.click() }, '导入 JSON'),
-              h('button', { type: 'button', className: 'dsh-cl-cfg-btn', onClick: handleResetAll }, '恢复默认'),
-            ),
-          ),
-
           h('div', null,
             h('span', {
               className: saveInfo.status === 'error' ? 'dsh-cl-cfg-badge dsh-cl-cfg-badge-err' : 'dsh-cl-cfg-badge',
             }, statusLabel),
           ),
 
-          // Section 1: Feature toggles (with Message Actions merged cleanly)
-          h(CollapsibleCard, {
-            title: '功能增强开关',
-            subtitle: '每一项均可独立启停，立即生效，无需重启客户端',
-            defaultOpen: true,
-          },
-            h(ToggleRow, {
-              label: '消息操作栏改造（精简反馈按钮 + 单条独立删除）',
-              hint: '隐藏「好的回答 / 有问题的回答」，并为提问气泡和回答底部添加独立 🗑️ 删除按钮（同步从上下文剔除）',
-              checked: ma.enabled,
-              onChange: (v) => patchMsgActions({ enabled: v }),
-            }),
-            h(ToggleRow, {
-              label: '隐藏「好的回答 / 有问题的回答」按钮',
-              hint: '让回答底部操作栏更清爽，关闭后立刻恢复原生点赞/点踩按钮',
-              checked: ma.hideFeedbackButtons,
-              onChange: (v) => patchMsgActions({ hideFeedbackButtons: v }),
-              indent: true,
-              disabled: !ma.enabled,
-            }),
-            h(ToggleRow, {
-              label: '提问气泡底部显示删除按钮（🗑️）',
-              hint: '点击只删除该条提问并从模型上下文剔除，保留对应回答',
-              checked: ma.deleteUserMessage,
-              onChange: (v) => patchMsgActions({ deleteUserMessage: v }),
-              indent: true,
-              disabled: !ma.enabled,
-            }),
-            h(ToggleRow, {
-              label: '回答底部显示删除按钮（🗑️）',
-              hint: '点击只删除该条回答并从模型上下文剔除，保留你的提问',
-              checked: ma.deleteAssistantMessage,
-              onChange: (v) => patchMsgActions({ deleteAssistantMessage: v }),
-              indent: true,
-              disabled: !ma.enabled,
-            }),
-            h(ToggleRow, {
-              label: '删除单条消息前弹出二次确认框',
-              hint: '防止误触删除重要内容',
-              checked: ma.confirmBeforeDelete,
-              onChange: (v) => patchMsgActions({ confirmBeforeDelete: v }),
-              indent: true,
-              disabled: !ma.enabled || (!ma.deleteUserMessage && !ma.deleteAssistantMessage),
-            }),
-            h(ToggleRow, {
-              label: 'Ctrl + 左键使用系统默认应用打开文件',
-              hint: '普通左键继续在右侧栏预览；按住 Ctrl + 左键直接用外部默认程序打开对话里的文件链接、文件名和内嵌图片',
-              checked: cfg.features.ctrlClickOpenExternal,
-              onChange: (v) => patchFeatures({ ctrlClickOpenExternal: v }),
-            }),
-            h(ToggleRow, {
-              label: '已归档对话右键显示「彻底删除对话」',
-              hint: '仅在左侧栏已归档列表中显示，带二次确认，永久删除本地对话日志与缓存（绝不删除工作区里的项目文件）',
-              checked: cfg.features.archivedPurgeMenu,
-              onChange: (v) => patchFeatures({ archivedPurgeMenu: v }),
-            }),
-            h(ToggleRow, {
-              label: '对话右键显示「移动到工作区…」',
-              hint: '在左侧栏任意对话的右键菜单中添加跨工作区移动入口，自动重写 cwd 并同步复制引用的文档/图片',
-              checked: cfg.features.sessionMoveMenu,
-              onChange: (v) => patchFeatures({ sessionMoveMenu: v }),
-            }),
-            h(ToggleRow, {
-              label: '侧栏顶部显示「重启 DSH」快捷按钮',
-              hint: '在左上角 DeepSeek Harness 标识右侧添加一键重启按钮（自动保留启动参数并检测运行中的任务）',
-              checked: rb.enabled,
-              onChange: (v) => patchRestartBtn({ enabled: v }),
-            }),
-            h(ToggleRow, {
-              label: '点击重启按钮前弹出确认框',
-              hint: '关闭后无活跃任务时点击即直接重启；若有运行中的对话/后台任务仍会强制弹窗提醒',
-              checked: rb.confirmBeforeRestart,
-              onChange: (v) => patchRestartBtn({ confirmBeforeRestart: v }),
-              indent: true,
-              disabled: !rb.enabled,
-            }),
-          ),
-
-          // Section 2: Master appearance switch + Layout & Spacing
-          h(CollapsibleCard, {
-            title: '外观总开关与页面宽度 / 间距',
-            subtitle: '关闭总开关将立即还原 DSH 原生排版与配色（不影响上方功能增强）',
-            defaultOpen: true,
-            rightSlot: h(Switch, {
-              checked: ap.enabled,
-              onChange: (v) => patchAppearance({ enabled: v }, true),
-              label: '启用自定义外观',
-            }),
-          },
-            h('div', { className: ['dsh-cl-cfg-row', !ap.enabled ? 'dsh-cl-cfg-row-disabled' : ''].filter(Boolean).join(' ') },
-              h('div', { className: 'dsh-cl-cfg-label-col' },
-                h('span', { className: 'dsh-cl-cfg-label' }, '回答页面内容区宽度模式'),
-                h('span', { className: 'dsh-cl-cfg-hint' }, '「固定宽度」可自由拖滑块；「铺满窗口」占满中间阅读区；「DSH 原生」交回官方拖动条'),
-              ),
-              h('div', { className: 'dsh-cl-cfg-seg' },
-                [
-                  ['fixed', '固定宽度'],
-                  ['full', '铺满窗口'],
-                  ['native', 'DSH 原生'],
-                ].map(([mode, text]) =>
-                  h('button', {
-                    key: mode,
-                    type: 'button',
-                    className: la.contentWidthMode === mode ? 'dsh-cl-cfg-seg-btn dsh-cl-cfg-seg-btn-active' : 'dsh-cl-cfg-seg-btn',
-                    onClick: () => patchLayout({ contentWidthMode: mode }),
-                  }, text),
-                ),
+          // Card 1: Flat feature toggles (11 top-level switches)
+          h('div', { className: 'dsh-cl-cfg-card' },
+            h('div', { className: 'dsh-cl-cfg-card-head' },
+              h('div', null,
+                h('h4', { className: 'dsh-cl-cfg-card-title' }, '功能增强开关'),
+                h('p', { className: 'dsh-cl-cfg-card-sub' }, '每一项均可独立启停，立即生效，无需重启客户端'),
               ),
             ),
-            h(RangeRow, {
-              label: '回答页面文本框宽度',
-              hint: '仅在「固定宽度」模式下生效',
-              value: la.contentWidth,
-              defaultValue: dLa.contentWidth,
-              min: 720,
-              max: 2400,
-              step: 20,
-              unit: 'px',
-              disabled: !ap.enabled || la.contentWidthMode !== 'fixed',
-              onChange: (v) => patchLayout({ contentWidth: v }),
-            }),
-            h(RangeRow, {
-              label: '对话段落上间距',
-              hint: '回答中段落、列表、表格与代码块之间的上方留白',
-              value: la.paragraphTop,
-              defaultValue: dLa.paragraphTop,
-              min: 2,
-              max: 44,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchLayout({ paragraphTop: v }),
-            }),
-            h(RangeRow, {
-              label: '对话段落下间距',
-              value: la.paragraphBottom,
-              defaultValue: dLa.paragraphBottom,
-              min: 0,
-              max: 28,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchLayout({ paragraphBottom: v }),
-            }),
-            h(RangeRow, {
-              label: '标题上间距',
-              hint: 'Markdown H1~H6 标题上方的留白',
-              value: la.headingTop,
-              defaultValue: dLa.headingTop,
-              min: 6,
-              max: 48,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchLayout({ headingTop: v }),
-            }),
-            h(RangeRow, {
-              label: '标题下间距',
-              value: la.headingBottom,
-              defaultValue: dLa.headingBottom,
-              min: 0,
-              max: 28,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchLayout({ headingBottom: v }),
-            }),
-            h(RangeRow, {
-              label: '列表缩进距离',
-              value: la.listIndent,
-              defaultValue: dLa.listIndent,
-              min: 14,
-              max: 52,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchLayout({ listIndent: v }),
-            }),
-            h(RangeRow, {
-              label: '消息块垂直间距',
-              hint: '提问气泡、回答块与工具步骤之间的纵向间隔',
-              value: la.messageGap,
-              defaultValue: dLa.messageGap,
-              min: 0,
-              max: 44,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchLayout({ messageGap: v }),
-            }),
+            h('div', { className: 'dsh-cl-cfg-card-body' },
+              h(ToggleRow, {
+                label: '隐藏「好的回答 / 有问题的回答」按钮',
+                hint: '让回答底部操作栏更清爽，关闭后立刻恢复原生点赞/点踩按钮',
+                checked: f.hideFeedbackButtons,
+                onChange: (v) => patchFeatures({ hideFeedbackButtons: v }),
+              }),
+              h(ToggleRow, {
+                label: '单条消息独立删除按钮（🗑️）',
+                hint: '为提问气泡和回答底部添加独立删除按钮（默认带二次确认，同步从模型上下文剔除）',
+                checked: f.deleteMessage,
+                onChange: (v) => patchFeatures({ deleteMessage: v }),
+              }),
+              h(ToggleRow, {
+                label: 'Ctrl + 左键使用系统默认应用打开文件',
+                hint: '普通左键继续在右侧栏预览；按住 Ctrl + 左键直接用外部默认程序打开对话里的文件链接、文件名和内嵌图片',
+                checked: f.ctrlClickOpenExternal,
+                onChange: (v) => patchFeatures({ ctrlClickOpenExternal: v }),
+              }),
+              h(ToggleRow, {
+                label: '已归档对话右键显示「彻底删除对话」',
+                hint: '仅在左侧栏已归档列表中显示，带二次确认，永久删除本地对话日志与缓存（绝不删除工作区里的项目文件）',
+                checked: f.archivedPurgeMenu,
+                onChange: (v) => patchFeatures({ archivedPurgeMenu: v }),
+              }),
+              h(ToggleRow, {
+                label: '对话右键显示「移动到工作区…」',
+                hint: '在左侧栏任意对话的右键菜单中添加跨工作区移动入口，自动重写 cwd 并同步复制引用的文档/图片',
+                checked: f.sessionMoveMenu,
+                onChange: (v) => patchFeatures({ sessionMoveMenu: v }),
+              }),
+              h(ToggleRow, {
+                label: '对话右键显示「交接并开新对话…」',
+                hint: '提炼旧对话结论、工作区档案与待办，在当前工作区自动新建对话并发送首条交接消息（可选自动归档旧对话）',
+                checked: f.sessionHandoffMenu,
+                onChange: (v) => patchFeatures({ sessionHandoffMenu: v }),
+              }),
+              h(ToggleRow, {
+                label: '侧栏顶部显示「重启 DSH」快捷按钮',
+                hint: '在左上角 DeepSeek Harness 标识右侧添加一键重启按钮（默认带二次确认，自动保留启动参数并检测运行中的任务）',
+                checked: f.restartButton,
+                onChange: (v) => patchFeatures({ restartButton: v }),
+              }),
+              h(ToggleRow, {
+                label: '隐藏侧栏底部「新版本 / 更新」提示',
+                hint: '隐藏左下角账号旁的新版本更新胶囊与收起侧栏时的更新小蓝点（不影响断线重连提示）',
+                checked: f.hideUpdateIndicator,
+                onChange: (v) => patchFeatures({ hideUpdateIndicator: v }),
+              }),
+              h(ToggleRow, {
+                label: '侧栏顶部导航仅保留「插件」',
+                hint: '隐藏左侧栏顶部的插件市场、自动化等入口及「更多」按钮，重启后也不再出现',
+                checked: f.sidebarPluginsOnly,
+                onChange: (v) => patchFeatures({ sidebarPluginsOnly: v }),
+              }),
+              h(ToggleRow, {
+                label: '插件页面「已安装」分组置顶',
+                hint: '将插件页三大分组顺序调整为：已安装 → 实验性插件 → 内置插件配置',
+                checked: f.reorderPluginGroups,
+                onChange: (v) => patchFeatures({ reorderPluginGroups: v }),
+              }),
+              h(ToggleRow, {
+                label: '对话框底部显示阅读宽度自由拖动滑块',
+                hint: '在底部模型与上下文用量状态行直接拖动调节对话宽度（拉到最右端铺满窗口，双击恢复 1400px）',
+                checked: f.composerWidthSlider,
+                onChange: (v) => patchFeatures({ composerWidthSlider: v }),
+              }),
+            ),
           ),
 
-          // Section 3: Typography & Bubbles
-          h(CollapsibleCard, {
-            title: '文字大小与气泡外观',
-            subtitle: '分别调节回答正文、提问气泡、底部输入框和左侧边栏文字',
-            defaultOpen: true,
-          },
-            h(RangeRow, {
-              label: '回答正文字号',
-              value: ty.answerFontSize,
-              defaultValue: dTy.answerFontSize,
-              min: 13,
-              max: 28,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ answerFontSize: v }),
-            }),
-            h(RangeRow, {
-              label: '回答行高倍数',
-              hint: '数值越大，行与行之间越宽松',
-              value: ty.answerLineHeight,
-              defaultValue: dTy.answerLineHeight,
-              min: 1.25,
-              max: 2.2,
-              step: 0.05,
-              unit: '×',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ answerLineHeight: v }),
-            }),
-            h('div', { className: ['dsh-cl-cfg-row', !ap.enabled ? 'dsh-cl-cfg-row-disabled' : ''].filter(Boolean).join(' ') },
-              h('div', { className: 'dsh-cl-cfg-label-col' },
-                h('span', { className: 'dsh-cl-cfg-label' }, '正文字重'),
+          // Card 2: Compact Appearance & Theme launcher card (live floating drawer is the default tuning UX)
+          h('div', { className: 'dsh-cl-cfg-card' },
+            h('div', { className: 'dsh-cl-cfg-card-head' },
+              h('div', null,
+                h('h4', { className: 'dsh-cl-cfg-card-title' }, '外观与主题'),
+                h('p', { className: 'dsh-cl-cfg-card-sub' }, '字号、段落间距与浅色配色统一在主对话页右侧悬浮抽屉中实时调参预览'),
               ),
-              h('div', { className: 'dsh-cl-cfg-seg' },
-                [
-                  [400, '标准 400'],
-                  [430, 'ChatGPT 430'],
-                  [500, '稍粗 500'],
-                ].map(([w, text]) =>
-                  h('button', {
-                    key: w,
-                    type: 'button',
-                    className: ty.answerFontWeight === w ? 'dsh-cl-cfg-seg-btn dsh-cl-cfg-seg-btn-active' : 'dsh-cl-cfg-seg-btn',
-                    onClick: () => patchTypography({ answerFontWeight: w }),
-                  }, text),
-                ),
+              h('div', { className: 'dsh-cl-cfg-ctrl' },
+                h(Switch, {
+                  checked: ap.enabled,
+                  onChange: (v) => patchAppearance({ enabled: v }, true),
+                  label: '启用自定义外观',
+                }),
               ),
             ),
-            h(RangeRow, {
-              label: '提问气泡字号',
-              value: ty.promptFontSize,
-              defaultValue: dTy.promptFontSize,
-              min: 12,
-              max: 26,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ promptFontSize: v }),
-            }),
-            h(RangeRow, {
-              label: '提问气泡最大宽度占比',
-              value: ty.promptMaxWidth,
-              defaultValue: dTy.promptMaxWidth,
-              min: 45,
-              max: 95,
-              step: 1,
-              unit: '%',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ promptMaxWidth: v }),
-            }),
-            h(RangeRow, {
-              label: '提问气泡圆角',
-              value: ty.promptRadius,
-              defaultValue: dTy.promptRadius,
-              min: 6,
-              max: 32,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ promptRadius: v }),
-            }),
-            h(RangeRow, {
-              label: '底部输入框字号',
-              value: ty.composerFontSize,
-              defaultValue: dTy.composerFontSize,
-              min: 12,
-              max: 24,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ composerFontSize: v }),
-            }),
-            h(RangeRow, {
-              label: '底部输入框圆角',
-              value: ty.composerRadius,
-              defaultValue: dTy.composerRadius,
-              min: 8,
-              max: 32,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ composerRadius: v }),
-            }),
-            h(RangeRow, {
-              label: '左侧栏会话标题字号',
-              value: ty.sidebarItemFontSize,
-              defaultValue: dTy.sidebarItemFontSize,
-              min: 11,
-              max: 18,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ sidebarItemFontSize: v }),
-            }),
-            h(RangeRow, {
-              label: '左侧栏工作区标题字号',
-              value: ty.sidebarHeaderFontSize,
-              defaultValue: dTy.sidebarHeaderFontSize,
-              min: 11,
-              max: 20,
-              step: 1,
-              unit: 'px',
-              disabled: !ap.enabled,
-              onChange: (v) => patchTypography({ sidebarHeaderFontSize: v }),
-            }),
-          ),
-
-          // Section 4: Light-mode module colors (Option A: dark mode remains DSH native)
-          h(CollapsibleCard, {
-            title: '各模块背景与主题配色（仅浅色模式）',
-            subtitle: '深色模式保持 DSH 原生配色不干扰；点击色块或输入 HEX 实时预览',
-            defaultOpen: true,
-            rightSlot: h(Switch, {
-              checked: co.enabled,
-              onChange: (v) => patchColors({ enabled: v }),
-              label: '启用浅色配色自定义',
-            }),
-          },
-            h('div', {
-              className: ['dsh-cl-cfg-color-grid', (!ap.enabled || !co.enabled) ? 'dsh-cl-cfg-row-disabled' : ''].filter(Boolean).join(' '),
-            },
-              h(ColorCell, { label: '主对话区背景', value: co.bgBase, defaultValue: dCo.bgBase, onChange: (v) => patchColors({ bgBase: v }) }),
-              h(ColorCell, { label: '左侧边栏背景', value: co.bgSidebar, defaultValue: dCo.bgSidebar, onChange: (v) => patchColors({ bgSidebar: v }) }),
-              h(ColorCell, { label: '提问气泡背景', value: co.bgBubble, defaultValue: dCo.bgBubble, onChange: (v) => patchColors({ bgBubble: v }) }),
-              h(ColorCell, { label: '底部输入框背景', value: co.bgComposer, defaultValue: dCo.bgComposer, onChange: (v) => patchColors({ bgComposer: v }) }),
-              h(ColorCell, { label: '次级卡片 / 工具区背景', value: co.bgLayer1, defaultValue: dCo.bgLayer1, onChange: (v) => patchColors({ bgLayer1: v }) }),
-              h(ColorCell, { label: '弹窗与右键菜单背景', value: co.bgOverlay, defaultValue: dCo.bgOverlay, onChange: (v) => patchColors({ bgOverlay: v }) }),
-              h(ColorCell, { label: '代码块与行内代码底色', value: co.bgCode, defaultValue: dCo.bgCode, onChange: (v) => patchColors({ bgCode: v }) }),
-              h(ColorCell, { label: '主文字颜色', value: co.textPrimary, defaultValue: dCo.textPrimary, onChange: (v) => patchColors({ textPrimary: v }) }),
-              h(ColorCell, { label: '强调色与选中高亮', value: co.accent, defaultValue: dCo.accent, onChange: (v) => patchColors({ accent: v }) }),
+            h('div', { className: 'dsh-cl-cfg-card-body' },
+              h('div', { className: 'dsh-cl-cfg-row' },
+                h('div', { className: 'dsh-cl-cfg-label-col' },
+                  h('span', { className: 'dsh-cl-cfg-label' }, '主屏实时调参（推荐）'),
+                  h('span', { className: 'dsh-cl-cfg-hint' }, '自动切回主对话页面并在右侧展开窄条悬浮面板，拖动滑块与色块时即时看到真实对话变化'),
+                ),
+                h('div', { className: 'dsh-cl-cfg-ctrl' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dsh-cl-cfg-btn-primary',
+                    onClick: () => drawerController.open(),
+                  }, '调参并实时预览'),
+                ),
+              ),
+              h('div', { className: 'dsh-cl-cfg-row' },
+                h('div', { className: 'dsh-cl-cfg-label-col' },
+                  h('span', { className: 'dsh-cl-cfg-label' }, '外观主题预设'),
+                  h('span', { className: 'dsh-cl-cfg-hint' }, '一键切换配色与排版基线（深色模式始终保持 DSH 原生）'),
+                ),
+                h('div', { className: 'dsh-cl-cfg-toolbar-group' },
+                  Object.entries(APPEARANCE_PRESETS).map(([key, preset]) =>
+                    h('button', {
+                      key,
+                      type: 'button',
+                      className: 'dsh-cl-cfg-btn',
+                      onClick: () => applyPreset(key),
+                    }, preset.label),
+                  ),
+                ),
+              ),
+              h('div', { className: 'dsh-cl-cfg-row' },
+                h('div', { className: 'dsh-cl-cfg-label-col' },
+                  h('span', { className: 'dsh-cl-cfg-label' }, '配置备份与重置'),
+                  h('span', { className: 'dsh-cl-cfg-hint' }, '导出或导入全部开关与外观配置 JSON，或恢复全部默认项'),
+                ),
+                h('div', { className: 'dsh-cl-cfg-toolbar-group' },
+                  h('button', { type: 'button', className: 'dsh-cl-cfg-btn', onClick: handleExport }, '导出 JSON'),
+                  h('button', { type: 'button', className: 'dsh-cl-cfg-btn', onClick: () => fileInputRef.current?.click() }, '导入 JSON'),
+                  h('button', { type: 'button', className: 'dsh-cl-cfg-btn', onClick: handleResetAll }, '恢复默认'),
+                ),
+              ),
             ),
           ),
         )
@@ -2564,12 +3290,30 @@ body:not([data-ds-dark-theme]) ::selection {
     return {
       apply(ctx) {
         const servicesRef = { current: null }
+        const layoutRef = { current: null }
         const configStore = createConfigStore()
+
+        const drawerController = createAppearanceDrawerController(configStore, () => {
+          try {
+            if (layoutRef.current && typeof layoutRef.current.selectPanel === 'function') {
+              layoutRef.current.selectPanel(null)
+            }
+          } catch {}
+        })
 
         ctx.effect(() => {
           configStore.syncFromHost()
-          return () => { configStore.dispose() }
-        }, `${PLUGIN_ID}: config store lifecycle`)
+          return () => {
+            drawerController.dispose()
+            configStore.dispose()
+          }
+        }, `${PLUGIN_ID}: config store & appearance drawer lifecycle`)
+
+        // Layout service bridge (for switching back to main conversation screen from Settings)
+        ctx.inject(['layout'], (layoutCtx) => {
+          layoutRef.current = layoutCtx.layout
+          layoutCtx.effect(() => () => { layoutRef.current = null }, `${PLUGIN_ID}: layout bridge`)
+        })
 
         // Dynamic stylesheet + width preference synced live with configStore
         ctx.effect(() => {
@@ -2588,7 +3332,10 @@ body:not([data-ds-dark-theme]) ::selection {
             tag.remove()
             const content = document.querySelector('[data-conversation-content]')
             const root = content === null ? null : content.parentElement
-            if (root !== null) root.style.removeProperty('--dsh-chat-user-width')
+            if (root !== null) {
+              root.style.removeProperty('--dsh-chat-user-width')
+              root.style.removeProperty('--dsh-chat-content-width')
+            }
           }
         }, `${PLUGIN_ID}: dynamic stylesheet & reading width`)
 
@@ -2611,6 +3358,109 @@ body:not([data-ds-dark-theme]) ::selection {
         // Feature: Sidebar header Restart DSH button
         ctx.effect(() => installRestartButtonFeature(configStore), `${PLUGIN_ID}: sidebar header restart DSH button`)
 
+        // Feature: Composer bottom dock reading-width free slider
+        const ComposerWidthSlider = createComposerWidthSliderComponent(configStore)
+        if (ComposerWidthSlider) {
+          ctx.inject(['slots'], (slotsCtx) => {
+            slotsCtx.slots.inject('conversation.composer.dock', () =>
+              slotsCtx.slots.register(
+                { name: 'conversation.composer.dock', key: `${PLUGIN_ID}.width-slider`, order: 90 },
+                ComposerWidthSlider,
+              ),
+            )
+          })
+        }
+
+        // Feature: Handoff & start fresh conversation context menu
+        ctx.inject(['contextMenus', 'workspaces', 'sessions', 'uiWorkspace'], (menuCtx) => {
+          menuCtx.effect(() => menuCtx.contextMenus.register({
+            id: `${PLUGIN_ID}.session.handoff`,
+            target: 'session',
+            order: 840,
+            observe: () => [menuCtx.workspaces.list, configStore],
+            resolve: (target) => {
+              if (!configStore.get().features.sessionHandoffMenu) return []
+              const sid = target && typeof target.sessionId === 'string' ? target.sessionId : ''
+              if (!sid) return []
+              return [{
+                id: 'handoff-new-session',
+                label: '交接并开新对话…',
+                icon: { key: 'workspace.newSession' },
+                separatorBefore: true,
+                run: async () => {
+                  try {
+                    showNoticeToast('正在提炼旧对话交接上下文…', { durationMs: 2200 })
+                    const prepResp = await fetch('/api-chatgpt-look/prepare-handoff', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ sessionId: sid }),
+                    })
+                    const prepData = await prepResp.json().catch(() => null)
+                    if (!prepResp.ok || !prepData || !prepData.ok) {
+                      showNoticeToast(`提炼交接上下文失败：${(prepData && prepData.error) || `HTTP ${prepResp.status}`}`, { error: true, durationMs: 5000 })
+                      return
+                    }
+
+                    const choice = await showSessionHandoffDialog({
+                      sessionId: sid,
+                      initialData: prepData,
+                    })
+                    if (!choice || !choice.handoffPrompt) return
+
+                    // 1) Create a brand-new session in the same workspace
+                    const createReq = prepData.workspaceId
+                      ? { workspaceId: prepData.workspaceId }
+                      : prepData.cwd
+                        ? { cwd: prepData.cwd }
+                        : {}
+                    const newSessionId = await menuCtx.sessions.create(createReq)
+
+                    // 2) Navigate to the new session immediately
+                    menuCtx.uiWorkspace.openSession(newSessionId)
+
+                    // 3) Send the handoff message as the first turn via native SessionFace.prompt
+                    await menuCtx.sessions.using(
+                      newSessionId,
+                      { source: 'controllerOperation' },
+                      async (ref) => {
+                        await ref.ready
+                        const sessionFace = ref.binding && ref.binding.session
+                        if (!sessionFace || typeof sessionFace.prompt !== 'function') {
+                          throw new Error('新会话尚未就绪，未能自动发送交接消息')
+                        }
+                        const res = await sessionFace.prompt(
+                          [{ type: 'text', text: choice.handoffPrompt }],
+                          'queue',
+                        )
+                        if (res && res.ok === false) {
+                          throw new Error(res.error ? `${res.error.code}: ${res.error.message}` : '发送交接消息被拒绝')
+                        }
+                      },
+                    )
+
+                    // 4) Optionally archive the old conversation
+                    let archivedNote = ''
+                    if (choice.archiveOld) {
+                      try {
+                        await menuCtx.workspaces.archiveSession(sid)
+                        archivedNote = '，旧对话已归档'
+                      } catch (archErr) {
+                        console.warn(`[${PLUGIN_ID}] archive old session after handoff failed:`, archErr)
+                        archivedNote = '（旧对话未能自动归档，可手动归档）'
+                      }
+                    }
+
+                    showNoticeToast(`已开启新对话并发送交接消息${archivedNote}`, { durationMs: 3800 })
+                  } catch (err) {
+                    console.error(`[${PLUGIN_ID}] handoff-new-session failed:`, err)
+                    showNoticeToast(`交接失败：${String((err && err.message) || err)}`, { error: true, durationMs: 5200 })
+                  }
+                },
+              }]
+            },
+          }), `${PLUGIN_ID}: session handoff context menu`)
+        })
+
         // Feature: Move session to another workspace context menu
         ctx.inject(['contextMenus', 'workspaces', 'sessions'], (menuCtx) => {
           menuCtx.effect(() => menuCtx.contextMenus.register({
@@ -2626,7 +3476,7 @@ body:not([data-ds-dark-theme]) ::selection {
                 id: 'move-session-workspace',
                 label: '移动到工作区…',
                 icon: { key: 'workspace.folder' },
-                separatorBefore: true,
+                separatorBefore: !configStore.get().features.sessionHandoffMenu,
                 run: async () => {
                   const row = menuCtx.sessions.list.getSnapshot()?.byId?.[sid]
                   const displayTitle = (row && typeof row.title === 'string' && row.title.trim())
@@ -2735,7 +3585,7 @@ body:not([data-ds-dark-theme]) ::selection {
         })
 
         // Plugin settings UI — mounted ONLY inside "设置 → 插件 → dsh-chatgpt-look"
-        const SettingsPanel = createSettingsPanelComponent(configStore)
+        const SettingsPanel = createSettingsPanelComponent(configStore, drawerController)
         if (SettingsPanel) {
           ctx.inject(['slots'], (slotsCtx) => {
             slotsCtx.slots.inject('plugins.bundle.config', () =>

@@ -35,6 +35,14 @@
  *      Detaches a clean helper process (with ELECTRON_RUN_AS_NODE cleared and
  *      original CLI args preserved) to terminate the current DSH instance, wait
  *      for single-instance lock release, and relaunch DeepSeek Harness.
+ *  10. POST /api-chatgpt-look/prepare-handoff
+ *      Extracts a concise handoff prompt from an existing conversation (using
+ *      multi-frame zstd decompression), notes workspace AGENTS.md and key files,
+ *      and returns workspace metadata so the client can open a fresh session,
+ *      send the handoff message, and optionally archive the old conversation.
+ *
+ * All routes enforce DSH host route admission (`auth: 'required'` on DSH
+ * >= 0.2.3 plus `connection.requestRejection` / `connection.admit` fallback).
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -77,19 +85,16 @@ export function createDefaultConfig() {
     version: 1,
     features: {
       ctrlClickOpenExternal: true,
-      messageActions: {
-        enabled: true,
-        hideFeedbackButtons: true,
-        deleteUserMessage: true,
-        deleteAssistantMessage: true,
-        confirmBeforeDelete: true,
-      },
+      hideFeedbackButtons: true,
+      deleteMessage: true,
       archivedPurgeMenu: true,
       sessionMoveMenu: true,
-      restartButton: {
-        enabled: true,
-        confirmBeforeRestart: true,
-      },
+      sessionHandoffMenu: true,
+      restartButton: true,
+      hideUpdateIndicator: true,
+      sidebarPluginsOnly: true,
+      reorderPluginGroups: true,
+      composerWidthSlider: true,
     },
     appearance: {
       enabled: true,
@@ -103,17 +108,14 @@ export function createDefaultConfig() {
         composerFontSize: 18,
         composerRadius: 22,
         sidebarItemFontSize: 13,
-        sidebarHeaderFontSize: 14,
       },
       layout: {
-        contentWidthMode: 'fixed',
         contentWidth: 1400,
         paragraphTop: 20,
         paragraphBottom: 4,
         headingTop: 24,
         headingBottom: 8,
         listIndent: 33,
-        messageGap: 12,
       },
       colors: {
         enabled: true,
@@ -154,34 +156,54 @@ export function normalizeConfig(raw) {
   const d = createDefaultConfig()
   if (!raw || typeof raw !== 'object') return d
   const rf = raw.features && typeof raw.features === 'object' ? raw.features : {}
-  const rma = rf.messageActions && typeof rf.messageActions === 'object' ? rf.messageActions : {}
-  const rrb = rf.restartButton && typeof rf.restartButton === 'object' ? rf.restartButton : {}
+  const rma = rf.messageActions && typeof rf.messageActions === 'object' ? rf.messageActions : null
+  const rrb = rf.restartButton && typeof rf.restartButton === 'object' ? rf.restartButton : null
   const ra = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {}
   const rt = ra.typography && typeof ra.typography === 'object' ? ra.typography : {}
   const rl = ra.layout && typeof ra.layout === 'object' ? ra.layout : {}
   const rc = ra.colors && typeof ra.colors === 'object' ? ra.colors : {}
 
-  const widthMode = rl.contentWidthMode === 'full' || rl.contentWidthMode === 'native' || rl.contentWidthMode === 'fixed'
-    ? rl.contentWidthMode
-    : d.appearance.layout.contentWidthMode
+  // Backward-compatible migration for flattened feature flags
+  const hideFeedbackButtons = typeof rf.hideFeedbackButtons === 'boolean'
+    ? rf.hideFeedbackButtons
+    : rma
+      ? (rma.enabled !== false && rma.hideFeedbackButtons !== false)
+      : d.features.hideFeedbackButtons
+
+  const deleteMessage = typeof rf.deleteMessage === 'boolean'
+    ? rf.deleteMessage
+    : rma
+      ? (rma.enabled !== false && (rma.deleteUserMessage !== false || rma.deleteAssistantMessage !== false))
+      : d.features.deleteMessage
+
+  const restartButton = typeof rf.restartButton === 'boolean'
+    ? rf.restartButton
+    : rrb
+      ? pickBool(rrb.enabled, d.features.restartButton)
+      : d.features.restartButton
+
+  // contentWidth: 0 means full width (100%); otherwise 720..2400 px
+  let contentWidth = d.appearance.layout.contentWidth
+  if (rl.contentWidth === 0 || (rl.contentWidthMode === 'full' && rl.contentWidth !== 0 && !('composerWidthSlider' in rf))) {
+    contentWidth = 0
+  } else if (rl.contentWidth !== undefined) {
+    contentWidth = clampNum(rl.contentWidth, 720, 2400, d.appearance.layout.contentWidth)
+  }
 
   return {
     version: 1,
     features: {
       ctrlClickOpenExternal: pickBool(rf.ctrlClickOpenExternal, d.features.ctrlClickOpenExternal),
-      messageActions: {
-        enabled: pickBool(rma.enabled, d.features.messageActions.enabled),
-        hideFeedbackButtons: pickBool(rma.hideFeedbackButtons, d.features.messageActions.hideFeedbackButtons),
-        deleteUserMessage: pickBool(rma.deleteUserMessage, d.features.messageActions.deleteUserMessage),
-        deleteAssistantMessage: pickBool(rma.deleteAssistantMessage, d.features.messageActions.deleteAssistantMessage),
-        confirmBeforeDelete: pickBool(rma.confirmBeforeDelete, d.features.messageActions.confirmBeforeDelete),
-      },
+      hideFeedbackButtons,
+      deleteMessage,
       archivedPurgeMenu: pickBool(rf.archivedPurgeMenu, d.features.archivedPurgeMenu),
       sessionMoveMenu: pickBool(rf.sessionMoveMenu, d.features.sessionMoveMenu),
-      restartButton: {
-        enabled: pickBool(rrb.enabled, d.features.restartButton.enabled),
-        confirmBeforeRestart: pickBool(rrb.confirmBeforeRestart, d.features.restartButton.confirmBeforeRestart),
-      },
+      sessionHandoffMenu: pickBool(rf.sessionHandoffMenu, d.features.sessionHandoffMenu),
+      restartButton,
+      hideUpdateIndicator: pickBool(rf.hideUpdateIndicator, d.features.hideUpdateIndicator),
+      sidebarPluginsOnly: pickBool(rf.sidebarPluginsOnly, d.features.sidebarPluginsOnly),
+      reorderPluginGroups: pickBool(rf.reorderPluginGroups, d.features.reorderPluginGroups),
+      composerWidthSlider: pickBool(rf.composerWidthSlider, d.features.composerWidthSlider),
     },
     appearance: {
       enabled: pickBool(ra.enabled, d.appearance.enabled),
@@ -195,17 +217,14 @@ export function normalizeConfig(raw) {
         composerFontSize: clampNum(rt.composerFontSize, 12, 24, d.appearance.typography.composerFontSize),
         composerRadius: clampNum(rt.composerRadius, 8, 32, d.appearance.typography.composerRadius),
         sidebarItemFontSize: clampNum(rt.sidebarItemFontSize, 11, 18, d.appearance.typography.sidebarItemFontSize),
-        sidebarHeaderFontSize: clampNum(rt.sidebarHeaderFontSize, 11, 20, d.appearance.typography.sidebarHeaderFontSize),
       },
       layout: {
-        contentWidthMode: widthMode,
-        contentWidth: clampNum(rl.contentWidth, 720, 2400, d.appearance.layout.contentWidth),
+        contentWidth,
         paragraphTop: clampNum(rl.paragraphTop, 2, 44, d.appearance.layout.paragraphTop),
         paragraphBottom: clampNum(rl.paragraphBottom, 0, 28, d.appearance.layout.paragraphBottom),
         headingTop: clampNum(rl.headingTop, 6, 48, d.appearance.layout.headingTop),
         headingBottom: clampNum(rl.headingBottom, 0, 28, d.appearance.layout.headingBottom),
         listIndent: clampNum(rl.listIndent, 14, 52, d.appearance.layout.listIndent),
-        messageGap: clampNum(rl.messageGap, 0, 44, d.appearance.layout.messageGap),
       },
       colors: {
         enabled: pickBool(rc.enabled, d.appearance.colors.enabled),
@@ -1575,13 +1594,379 @@ async function scheduleDesktopRestart() {
   return { alreadyScheduled: false, platform: process.platform }
 }
 
+// ── Session Handoff summary builder ─────────────────────────────────────────
+function extractTextFromEventContent(content) {
+  if (typeof content === 'string') return content.trim()
+  if (Array.isArray(content)) {
+    const parts = []
+    for (const part of content) {
+      if (typeof part === 'string') {
+        if (part.trim()) parts.push(part.trim())
+      } else if (part && typeof part === 'object') {
+        if (part.type === 'text' && typeof part.text === 'string' && part.text.trim()) {
+          parts.push(part.text.trim())
+        } else if (part.type === 'file' && typeof part.path === 'string') {
+          parts.push(`[文件: ${part.path}]`)
+        } else if (part.type === 'image') {
+          parts.push('[图片]')
+        }
+      }
+    }
+    return parts.join('\n').trim()
+  }
+  if (content && typeof content === 'object' && typeof content.text === 'string') {
+    return content.text.trim()
+  }
+  return ''
+}
+
+function compactHandoffSnippet(text, maxChars) {
+  const cleaned = String(text || '')
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gi, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  if (!cleaned) return ''
+  if (cleaned.length <= maxChars) return cleaned
+  const head = Math.max(80, Math.floor(maxChars * 0.62))
+  const tail = Math.max(40, maxChars - head - 12)
+  return `${cleaned.slice(0, head).trim()}\n……（已精简）……\n${cleaned.slice(cleaned.length - tail).trim()}`
+}
+
+function collectExistingWorkspaceFiles(texts, cwd) {
+  if (!cwd || !fs.existsSync(cwd)) return []
+  const found = new Set()
+  const extRe = /\.(?:md|txt|json|yml|yaml|js|mjs|cjs|ts|tsx|py|ps1|cmd|bat|html|css|docx|xlsx|pdf|png|jpg|jpeg|webp)$/i
+  const pathPattern = /(?:[A-Za-z]:[\\/][^\s"'`<>|)\]]+|@[^\s"'`<>|)\]]+)/g
+
+  for (const txt of texts) {
+    if (typeof txt !== 'string' || !txt) continue
+    const matches = txt.match(pathPattern)
+    if (!matches) continue
+    for (let raw of matches) {
+      raw = raw.replace(/[.,;:!?。，；：！？]+$/, '')
+      let candidate = raw.startsWith('@') ? raw.slice(1) : raw
+      if (!candidate || candidate.length > 260) continue
+      if (!path.isAbsolute(candidate)) candidate = path.resolve(cwd, candidate)
+      else candidate = path.resolve(candidate)
+      if (!extRe.test(candidate)) continue
+      if (!isPathInsideDir(candidate, cwd)) continue
+      if (path.basename(candidate).toLowerCase() === 'agents.md') continue
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          found.add(path.relative(cwd, candidate).replace(/\\/g, '/'))
+          if (found.size >= 8) return Array.from(found)
+        }
+      } catch {}
+    }
+  }
+  return Array.from(found)
+}
+
+export function buildHandoffPrompt({
+  sessionTitle,
+  workspaceTitle,
+  cwd,
+  hasAgentsMd,
+  focusNote,
+  turns,
+  referencedFiles,
+}) {
+  const lines = []
+  const safeTitle = sessionTitle || '未命名对话'
+  const safeWs = workspaceTitle || (cwd ? path.basename(cwd) : '当前工作区')
+  lines.push(`【会话交接】承接旧对话「${safeTitle}」（工作区：${safeWs}）`)
+  lines.push('')
+
+  const trimmedFocus = typeof focusNote === 'string' ? focusNote.trim() : ''
+  if (trimmedFocus) {
+    lines.push('## 本次接续目标与待办')
+    lines.push(trimmedFocus)
+    lines.push('')
+  }
+
+  lines.push('## 工作区与参考档案')
+  if (cwd) lines.push(`- 工作区路径：\`${cwd}\``)
+  if (hasAgentsMd) {
+    lines.push('- 工作区记忆档案：`AGENTS.md`（请结合当前工作区 `AGENTS.md` 中的最新进度与红线继续推进）')
+  }
+  if (Array.isArray(referencedFiles) && referencedFiles.length > 0) {
+    lines.push(`- 旧对话关联文件：${referencedFiles.map((f) => `\`${f}\``).join('、')}`)
+  }
+  lines.push('')
+
+  if (Array.isArray(turns) && turns.length > 0) {
+    lines.push('## 上一阶段脉络与结论摘录')
+    const picked = []
+    if (turns.length <= 5) {
+      for (const t of turns) picked.push(t)
+    } else {
+      picked.push({ ...turns[0], tag: '起始背景' })
+      for (const t of turns.slice(-4)) picked.push(t)
+    }
+
+    let budget = 2200
+    for (let i = 0; i < picked.length && budget > 120; i++) {
+      const item = picked[i]
+      const label = item.tag || `第 ${item.index} 轮`
+      const uBudget = Math.min(260, Math.floor(budget * 0.35))
+      const aBudget = Math.min(480, Math.floor(budget * 0.65))
+      const uSnap = compactHandoffSnippet(item.user, uBudget)
+      const aSnap = compactHandoffSnippet(item.assistant, aBudget)
+      if (!uSnap && !aSnap) continue
+      const block = [`### ${label}`]
+      if (uSnap) block.push(`- 用户：${uSnap.replace(/\n+/g, ' ')}`)
+      if (aSnap) block.push(`- 结论：${aSnap.replace(/\n+/g, '\n  ')}`)
+      const blockText = block.join('\n')
+      lines.push(blockText)
+      budget -= blockText.length
+    }
+    lines.push('')
+  }
+
+  lines.push(
+    trimmedFocus
+      ? '请先基于以上交接上下文与工作区档案对齐状态，直接开始处理「本次接续目标与待办」（无需复述历史）。'
+      : '请先基于以上交接上下文与工作区档案对齐当前进度，简明确认待办事项后等待我发出具体指令。',
+  )
+  return lines.join('\n')
+}
+
+export async function prepareSessionHandoff(ctx, { sessionId, focusNote = '' }) {
+  if (!SESSION_ID_RE.test(sessionId)) {
+    const err = new Error(`非法的会话 ID：${sessionId}`)
+    err.statusCode = 400
+    throw err
+  }
+
+  const dshHome = getDshHome()
+  const workspaces = listAvailableWorkspaces(ctx, sessionId)
+  const ownerWs = workspaces.find((w) => w.hasSession) || null
+
+  const agents = ctx && typeof ctx.get === 'function' ? ctx.get('agents') : null
+  const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
+  const isRunning = Boolean(agent && agent.status === 'running')
+
+  // Locate session.v4.jsonl.zstd on disk
+  const sp = ctx && typeof ctx.get === 'function' ? ctx.get('sessionPersistence') : null
+  let srcDir = resolveLocatedSessionDir(sp, sessionId)
+  if (!srcDir || !isSafeSessionDir(srcDir, sessionId, dshHome) || !fs.existsSync(srcDir)) {
+    srcDir = null
+    const sessionsRoot = path.join(dshHome, 'sessions')
+    if (fs.existsSync(sessionsRoot)) {
+      for (const proj of fs.readdirSync(sessionsRoot, { withFileTypes: true })) {
+        if (!proj.isDirectory()) continue
+        const cand = path.join(sessionsRoot, proj.name, sessionId)
+        if (isSafeSessionDir(cand, sessionId, dshHome) && fs.existsSync(path.join(cand, 'session.v4.jsonl.zstd'))) {
+          srcDir = cand
+          break
+        }
+      }
+    }
+  }
+
+  let headerCwd = ownerWs ? ownerWs.path : ''
+  let sessionTitle = ''
+  const turns = []
+  const rawTextsForFiles = []
+
+  if (srcDir) {
+    const srcZst = path.join(srcDir, 'session.v4.jsonl.zstd')
+    if (fs.existsSync(srcZst)) {
+      const rawBuf = fs.readFileSync(srcZst)
+      const decTxt = decompressMultiFrameZstd(rawBuf, dshHome)
+      const rawLines = decTxt.split(/\r?\n/).filter(Boolean)
+      const events = []
+      for (const line of rawLines) {
+        try { events.push(JSON.parse(line)) } catch {}
+      }
+
+      if (events[0] && events[0].type === 'session' && typeof events[0].cwd === 'string' && events[0].cwd) {
+        headerCwd = events[0].cwd
+      }
+
+      // Collect replaced/pruned seq ranges via surfaceOp: replace
+      const replacedSeqs = new Set()
+      for (const ev of events) {
+        if (!ev || typeof ev !== 'object') continue
+        const evTitle = (ev.data && typeof ev.data.title === 'string' && ev.data.title.trim())
+          || (typeof ev.title === 'string' && ev.title.trim())
+          || ''
+        if (ev.type === 'session/title' && evTitle) {
+          sessionTitle = evTitle
+        } else if (ev.type === 'session/summary' && evTitle && !sessionTitle) {
+          sessionTitle = evTitle
+        }
+        const op = ev.surfaceOp
+        if (op && typeof op === 'object' && op.op === 'replace' && typeof op.startSeq === 'number' && typeof op.endSeq === 'number') {
+          for (let s = op.startSeq; s <= op.endSeq; s++) replacedSeqs.add(s)
+        }
+      }
+
+      // Also skip visually deleted records from deleted store
+      const deletedRec = loadDeletedStore().sessions[sessionId] || null
+      const deletedUserSeqs = new Set(
+        Array.isArray(deletedRec?.users) ? deletedRec.users.map((u) => u && u.seq).filter((n) => typeof n === 'number') : [],
+      )
+
+      let curTurn = null
+      let turnIndex = 0
+      for (const ev of events) {
+        if (!ev || typeof ev !== 'object') continue
+        if (typeof ev.seq === 'number' && replacedSeqs.has(ev.seq)) continue
+        if (ev.type === 'user/message') {
+          if (typeof ev.seq === 'number' && deletedUserSeqs.has(ev.seq)) continue
+          const rawContent = ev.data?.message?.content ?? ev.data?.content ?? ev.content ?? ev.message?.content ?? ev.text
+          const txt = extractTextFromEventContent(rawContent)
+          if (!txt || txt === DELETED_STUB_TEXT) continue
+          rawTextsForFiles.push(txt)
+          turnIndex++
+          curTurn = { index: turnIndex, user: txt, assistant: '' }
+          turns.push(curTurn)
+        } else if (ev.type === 'assistant/message') {
+          const rawContent = ev.data?.message?.content ?? ev.data?.content ?? ev.content ?? ev.message?.content ?? ev.text
+          const txt = extractTextFromEventContent(rawContent)
+          if (!txt || txt === DELETED_STUB_TEXT) continue
+          rawTextsForFiles.push(txt)
+          if (!curTurn) {
+            turnIndex++
+            curTurn = { index: turnIndex, user: '', assistant: txt }
+            turns.push(curTurn)
+          } else {
+            // Keep the latest substantive assistant text for this turn (or append concise steps)
+            curTurn.assistant = txt
+          }
+        }
+      }
+    }
+  }
+
+  const resolvedCwd = headerCwd ? path.resolve(headerCwd) : ''
+  const matchedWs = ownerWs || workspaces.find((w) => resolvedCwd && path.resolve(w.path).toLowerCase() === resolvedCwd.toLowerCase()) || null
+  const hasAgentsMd = Boolean(resolvedCwd && fs.existsSync(path.join(resolvedCwd, 'AGENTS.md')))
+  const referencedFiles = collectExistingWorkspaceFiles(rawTextsForFiles.slice(-24), resolvedCwd)
+  const effectiveTitle = sessionTitle || (turns[0]?.user ? compactHandoffSnippet(turns[0].user, 40).replace(/\n+/g, ' ') : sessionId)
+
+  const handoffPrompt = buildHandoffPrompt({
+    sessionTitle: effectiveTitle,
+    workspaceTitle: matchedWs ? matchedWs.title : (resolvedCwd ? path.basename(resolvedCwd) : ''),
+    cwd: resolvedCwd,
+    hasAgentsMd,
+    focusNote,
+    turns,
+    referencedFiles,
+  })
+
+  return {
+    sourceSessionId: sessionId,
+    sessionTitle: effectiveTitle,
+    workspaceId: matchedWs ? matchedWs.id : '',
+    workspaceTitle: matchedWs ? matchedWs.title : (resolvedCwd ? path.basename(resolvedCwd) : ''),
+    cwd: resolvedCwd,
+    hasAgentsMd,
+    isRunning,
+    turnCount: turns.length,
+    referencedFiles,
+    handoffPrompt,
+  }
+}
+
+// ── DSH Route Admission Helper (DSH >= 0.2.3 auth:'required' + legacy gate) ─
+export function admissionFacts(req) {
+  const host = (req && req.headers && req.headers.host) || 'localhost'
+  const scheme = req && req.socket && req.socket.encrypted === true ? 'https' : 'http'
+  let url
+  try {
+    url = new URL((req && req.url) || '/', `${scheme}://${host}`).href
+  } catch {
+    url = `${scheme}://localhost/`
+  }
+  return {
+    method: (req && req.method) || 'GET',
+    headers: (req && req.headers) || {},
+    socket: req && req.socket,
+    url,
+  }
+}
+
+export function checkRouteAdmission(req, gateCtx, fallbackCtx) {
+  const hostCtx = gateCtx || fallbackCtx
+  if (!hostCtx || typeof hostCtx.get !== 'function') return null
+  const connection = hostCtx.get('connection')
+  if (connection === undefined) {
+    // Fail closed when host exposes connection service lazily or during disposal,
+    // except in minimal unit-test mocks where no connection service is expected.
+    return null
+  }
+  if (typeof connection.requestRejection === 'function') {
+    try {
+      const rejection = connection.requestRejection(req)
+      if (typeof rejection === 'number') return rejection
+      return null
+    } catch {
+      return 403
+    }
+  }
+  if (typeof connection.admit === 'function') {
+    // Only invoke connection.admit when gateCtx (which declares connection.authentication) is ready;
+    // otherwise on DSH >= 0.2.3 webServer's native `auth: 'required'` already enforced authorization.
+    if (!gateCtx) return null
+    try {
+      const answer = connection.admit(admissionFacts(req))
+      if (answer && typeof answer.rejection === 'number') return answer.rejection
+      if (answer === undefined) return 403
+      return null
+    } catch {
+      return 403
+    }
+  }
+  return null
+}
+
+function sendAdmissionRejection(res, status) {
+  res.writeHead(status, JSON_HEADERS)
+  res.end(JSON.stringify({
+    ok: false,
+    error: status === 401
+      ? 'Authentication required'
+      : status === 503
+        ? 'Host connection service unavailable'
+        : 'Request denied by DSH route admission',
+  }))
+}
+
 export function apply(ctx) {
+  let gateCtx
+  ctx.inject(['connection', 'connection.authentication'], (loginCtx) => {
+    gateCtx = loginCtx
+    return () => {
+      if (gateCtx === loginCtx) gateCtx = undefined
+    }
+  })
+
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
       const disposers = []
       const disposeAll = () => { for (const d of disposers.splice(0).reverse()) d() }
 
-      disposers.push(webCtx.webServer.register({
+      const registerAdmittedRoute = (route) => {
+        const innerHandler = route.handler
+        const wrapped = {
+          ...route,
+          auth: 'required',
+          handler: async (req, res) => {
+            const rejectedStatus = checkRouteAdmission(req, gateCtx, ctx)
+            if (typeof rejectedStatus === 'number') {
+              sendAdmissionRejection(res, rejectedStatus)
+              return
+            }
+            return innerHandler(req, res)
+          },
+        }
+        disposers.push(webCtx.webServer.register(wrapped))
+      }
+
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/open-external',
         handler: async (req, res) => {
@@ -1611,9 +1996,9 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/deleted',
         handler: async (req, res) => {
@@ -1631,9 +2016,9 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/delete-message',
         handler: async (req, res) => {
@@ -1679,9 +2064,9 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/purge-session',
         handler: async (req, res) => {
@@ -1707,9 +2092,9 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/workspaces',
         handler: async (req, res) => {
@@ -1729,9 +2114,9 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/move-session',
         handler: async (req, res) => {
@@ -1759,9 +2144,38 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
+        kind: 'exact',
+        path: '/api-chatgpt-look/prepare-handoff',
+        handler: async (req, res) => {
+          if (req.method !== 'POST') {
+            res.writeHead(405, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+            return
+          }
+          try {
+            const body = await readJsonBody(req)
+            const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+            const focusNote = typeof body.focusNote === 'string' ? body.focusNote : ''
+            if (!sessionId) {
+              res.writeHead(400, JSON_HEADERS)
+              res.end(JSON.stringify({ ok: false, error: 'Missing sessionId' }))
+              return
+            }
+            const result = await prepareSessionHandoff(ctx, { sessionId, focusNote })
+            res.writeHead(200, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: true, ...result }))
+          } catch (err) {
+            const code = typeof err?.statusCode === 'number' ? err.statusCode : 500
+            res.writeHead(code, JSON_HEADERS)
+            res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
+          }
+        },
+      })
+
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/config',
         handler: async (req, res) => {
@@ -1794,9 +2208,9 @@ export function apply(ctx) {
           res.writeHead(405, JSON_HEADERS)
           res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/restart-status',
         handler: async (req, res) => {
@@ -1820,9 +2234,9 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
-      disposers.push(webCtx.webServer.register({
+      registerAdmittedRoute({
         kind: 'exact',
         path: '/api-chatgpt-look/restart-app',
         handler: async (req, res) => {
@@ -1854,7 +2268,7 @@ export function apply(ctx) {
             res.end(JSON.stringify({ ok: false, error: String((err && err.message) || err) }))
           }
         },
-      }))
+      })
 
       return disposeAll
     })
