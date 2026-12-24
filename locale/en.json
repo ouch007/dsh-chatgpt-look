@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "ChatGPT Look & UX Enhancements",
-    "description": "Live floating appearance drawer (typography, paragraph spacing, light-mode colors), composer-dock reading width slider, plus per-message delete, Ctrl+Click default-app open, move session across workspaces, session handoff, archived purge, one-click DSH restart, and sidebar/plugin-page cleanup."
+    "description": "Live floating appearance drawer (scaled headings, spacing, warm-gray light palette) and card-style Markdown tables; includes long-prompt collapse, long-paste to .txt attachment, writing/email blocks, code wrap & fold, in-chat Ctrl+F, in-place prompt edit & resend, multi-selection annotations with two-way jump, fullscreen image viewer & 7-in-1 vector annotator, cross-workspace session move, dual-mode streaming handoff with .md archive, per-message delete, and archived purge."
   }
 }
