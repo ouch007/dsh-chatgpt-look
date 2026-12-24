@@ -2063,7 +2063,7 @@ body.dsh-cl-wblock-selecting [data-selection-action-bar] {
   max-width: min(80%, 300px);
   color: var(--dsw-alias-state-business-primary, #3b63d9);
   font-size: var(--dsh-content-font-size, 14px);
-  line-height: calc(var(--dsh-content-font-size, 14px) + var(--dsh-content-font-delta, 0px));
+  line-height: 1.45;
   align-items: baseline;
   gap: 4px;
   margin: 0;
@@ -2979,8 +2979,11 @@ body[data-ds-dark-theme] .dsh-cl-tbl-head {
       const t = cfg.appearance.typography
       const c = cfg.appearance.colors
 
-      const answerDelta = Math.max(2, Math.round(t.answerFontSize * (t.answerLineHeight - 1)))
-      const answerLeading = t.answerFontSize + answerDelta
+      // --dsh-content-font-delta in DSH native CSS is font-size delta from 14px baseline (controls icons & tool rows);
+      // keep answer line-height decoupled on markdown container so icons scale 1:1 with answerFontSize.
+      const answerFontDelta = Math.max(-2, Math.round(t.answerFontSize - 14))
+      const answerLeading = Math.max(t.answerFontSize + 2, Math.round(t.answerFontSize * t.answerLineHeight))
+      const actionBtnSize = Math.max(26, t.answerFontSize + 10)
       const h1Size = Math.round(t.answerFontSize * 1.5)
       const h2Size = Math.round(t.answerFontSize * 1.3)
       const h3Size = Math.round(t.answerFontSize * 1.2)
@@ -2993,7 +2996,7 @@ body[data-ds-dark-theme] .dsh-cl-tbl-head {
 /* --- Typography & Fonts --------------------------------------------------- */
 body {
   --dsh-content-font-size: ${t.answerFontSize}px !important;
-  --dsh-content-font-delta: ${answerDelta}px !important;
+  --dsh-content-font-delta: ${answerFontDelta}px !important;
   --dsw-radius-panel: ${FIXED_CORNER_RADIUS_PX}px;
   --dsw-radius-xl: ${FIXED_CORNER_RADIUS_PX}px;
   --dsh-font-family-text: "Inter Medium", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", sans-serif;
@@ -3003,9 +3006,23 @@ body {
   font-optical-sizing: auto;
 }
 
+/* --- Message Action Icons (1:1 scale with answerFontSize) ----------------- */
+[data-clock="start"] button svg,
+[data-clock="end"] button svg {
+  width: ${t.answerFontSize}px !important;
+  height: ${t.answerFontSize}px !important;
+}
+
+.dsh-cl-del-btn,
+.dsh-cl-edit-btn {
+  width: ${actionBtnSize}px;
+  height: ${actionBtnSize}px;
+}
+
 /* --- Answers & Paragraph Rhythm ------------------------------------------- */
 body [data-chat-flow-kind="assistant-step"] [class*="markdown"] {
   font-weight: ${t.answerFontWeight};
+  line-height: ${answerLeading}px;
 }
 
 body [data-chat-flow-kind="assistant-step"] [class*="markdown"] p {
